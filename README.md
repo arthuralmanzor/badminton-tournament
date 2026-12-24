@@ -1,15 +1,16 @@
 # Badminton doubles tournament
 
-Runs a one-day doubles tournament from a phone: the draw, the schedule, live scoring, the standings and the knockouts. Several phones can score at once and put their scores together by sharing files. It opens and works without a connection after the first visit. All data stays on the phones.
+Runs a one-day doubles tournament from a phone: the draw, the schedule, live scoring, the standings and the knockouts. Several phones can score at once and see each other's scores live. It opens and works without a connection after the first visit, and every phone keeps its own copy of everything.
 
 ## Run it
 
-Needs Node 22.12 or later.
+Needs Node 22.19 or later.
 
 - `npm install`, once
 - `npm run dev` to work on it. The service worker is off here.
+- `npm run server` runs the backend for live scores on this computer, with its own SQLite file. The app uses it when opened on `localhost`.
 - `npm test` for the unit tests
-- `npx playwright install chromium`, once, then `npm run test:e2e`. It builds the app, stops the web server, plays a full 8-pair tournament offline, and scores one with two phones.
+- `npx playwright install chromium`, once, then `npm run test:e2e`. It builds the app, starts a backend with an empty database, and plays whole tournaments. One is on a single phone offline, one shares files between two phones, and one is live while a phone loses its connection. Stop `npm run server` first.
 - `npm run build` writes the site to `dist`
 
 ## Put it online
@@ -22,6 +23,20 @@ The site has to be online for the first visit of each phone. After that no phone
 
 Keep the same address once people use it. Scores belong to the address, so a new one starts empty. Export a backup first if you have to move.
 
+## The backend for live scores
+
+It runs on Cloudflare, on the free plan, and is separate from the site. After a change in `server`, `npx wrangler deploy -c server/wrangler.jsonc` puts it online. It needs `npx wrangler login` once. Opened in a browser, its address shows `{"running":true}`.
+
+The app takes the address from `.env.production`. Without one, the app works the same and hides live scores.
+
+To run it in another Cloudflare account:
+
+1. `npx wrangler d1 create badminton-live`, then put the id it prints in `server/wrangler.jsonc` as `database_id`.
+2. `npx wrangler d1 migrations apply badminton-live --remote -c server/wrangler.jsonc`
+3. `npx wrangler deploy -c server/wrangler.jsonc`, then put the address it prints in `.env.production` and publish the app again. A new address can take a few minutes to work.
+
+The backend keeps a tournament for 30 days after its last change, and takes 50 new ones a day.
+
 ## Scoring a match
 
 Tap a side to give it a point. Two icons at the top make the screen match the court in front of you:
@@ -31,7 +46,19 @@ Tap a side to give it a point. Two icons at the top make the screen match the co
 
 Each court moves to its next match as soon as its own is finished. The times are the plan, so they stay the same when a match runs short or long.
 
-## Scoring on several phones
+## Live scores
+
+1. One person makes the draw, then opens Live scores in Setup, taps Go live and shares the link.
+2. The others open the link. In an app on the iPhone home screen, tap Join live scores in Setup and paste the link or type the code. A link opens in Safari there, which keeps its own scores.
+3. Everyone scores their own matches. A change shows on the other phones within about 5 seconds.
+
+Next to the title it says Live or Offline. Offline, a phone scores as usual and sends everything once it has a connection.
+
+One phone scores a match at a time. The others can watch it, or take over. When two phones without a connection scored the same match, the app asks which score is right.
+
+Anyone with the link or the code can change scores, so only send it to the people who keep score.
+
+## Scoring on several phones without a connection
 
 1. One person makes the draw, then opens the menu at the top of Matches, taps Share scores and sends the file to the others.
 2. Everyone else opens the site, taps Import the tournament in Setup and picks that file. Nobody else makes a draw. A second draw has other groups, so its scores can't be added.
@@ -65,5 +92,6 @@ A new version comes in after the app has been closed for a moment and opened aga
 ## Where things are
 
 - `src/core` holds the tournament logic as pure functions, with no access to the page or storage.
-- `src/ui` holds the screens, saving, backup files and the wake lock.
+- `src/ui` holds the screens, saving, live scores, backup files and the wake lock.
+- `server` holds the backend. It keeps one copy of each tournament and a version number, and `src/core/live.ts` combines what the phones changed.
 - `src/sw.js` is the service worker. The build fills in its file list, in `vite.config.ts`.

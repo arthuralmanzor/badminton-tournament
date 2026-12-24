@@ -7,6 +7,7 @@ import { shareScores } from './files';
 import { FinalScore } from './FinalScore';
 import { Icon } from './Icon';
 import { pickFiles } from './importFiles';
+import { askToJoin, liveAvailable } from './live';
 import { Page } from './Page';
 import { go, openMatch } from './route';
 
@@ -93,6 +94,7 @@ export function Matches({ t }: { t: Tournament }) {
           <h2>No draw yet</h2>
           <p>Enter the pairs and make the draw. The matches show up here.</p>
           <button type="button" class="button primary" onClick={() => go('setup')}>Go to Setup</button>
+          {liveAvailable && <button type="button" class="button plain" onClick={askToJoin}>Join live scores</button>}
           <button type="button" class="button plain" onClick={pickFiles}>Import from another phone</button>
         </div>
       </Page>

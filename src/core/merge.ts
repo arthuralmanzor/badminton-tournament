@@ -25,13 +25,13 @@ export interface Merge {
 /** Only copies of one draw can be merged. Pairs are p1, p2... in every tournament. */
 export const sameDraw = (x: Tournament, y: Tournament) => x.draw !== null && x.draw.id === y.draw?.id;
 
-function sameScore(x: Play, y: Play): boolean {
+export function sameScore(x: Play, y: Play): boolean {
   const [one, other] = [scoreOf(x), scoreOf(y)];
   return one.a === other.a && one.b === other.b;
 }
 
 /** True when `later` is the same game as `earlier` with more points played. */
-const continues = (earlier: Play, later: Play) =>
+export const continues = (earlier: Play, later: Play) =>
   !earlier.typed && !later.typed && later.log.length > earlier.log.length && later.log.startsWith(earlier.log);
 
 const describe = (rules: Rules) => `to ${rules.target} with ends changed at ${rules.changeEndsAt}`;

@@ -21,7 +21,7 @@ async function addFinished(page: Page, id: string, a: number, b: number) {
 
 async function exportFile(page: Page): Promise<string> {
   await tab(page, 'Setup');
-  await page.getByText('Other phones and backup').click();
+  await page.getByText('Files and backup').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export backup' }).click()]);
   await tab(page, 'Matches');
   // Named like the real file, which the browser saves under a random name here.

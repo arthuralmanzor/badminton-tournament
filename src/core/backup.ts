@@ -22,8 +22,9 @@ export interface Backup {
   tournament: Tournament;
 }
 
-export function makeBackup(tournament: Tournament, now: Date): string {
-  return JSON.stringify({ app: APP, version: VERSION, savedAt: now.toISOString(), tournament }, null, 2);
+/** Anything extra is left out again when the file is read as a backup. */
+export function makeBackup(tournament: Tournament, now: Date, extra: object = {}): string {
+  return JSON.stringify({ app: APP, version: VERSION, savedAt: now.toISOString(), tournament, ...extra }, null, 2);
 }
 
 class Invalid extends Error {}

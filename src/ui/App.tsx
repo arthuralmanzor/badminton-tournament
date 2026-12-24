@@ -1,8 +1,9 @@
-import { useLayoutEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { allMatches, statusOf } from '../core/tournament';
 import { DialogHost } from './dialog';
 import { Icon } from './Icon';
 import { ImportInput } from './importFiles';
+import { joinLive } from './live';
 import { Matches } from './Matches';
 import { useRoute, type View } from './route';
 import { Score } from './Score';
@@ -19,19 +20,26 @@ const TABS: { view: View; label: string }[] = [
 const VIEWS = { matches: Matches, standings: Standings, setup: Setup };
 
 export function App() {
-  const { tournament: t, unsaved } = useAppState();
+  const { tournament: t } = useAppState();
   const route = useRoute(t.draw ? 'matches' : 'setup');
   const scoring = route.view === 'score' ? allMatches(t).find((match) => match.id === route.match) : undefined;
   const open = scoring && statusOf(t, scoring) !== 'waiting' ? scoring : undefined;
-  const view = route.view === 'score' ? 'matches' : route.view;
+  const view = route.view === 'score' || route.view === 'join' ? 'matches' : route.view;
+  const joining = route.view === 'join' ? route.code : null;
   const Current = VIEWS[view];
 
   useLayoutEffect(() => window.scrollTo(0, 0), [view, open?.id]);
+  useEffect(() => {
+    if (!joining) return;
+    // Replaced first, so going back or reloading doesn't join again.
+    location.replace('#/matches');
+    void joinLive(joining);
+  }, [joining]);
 
   return (
     <>
       {open ? (
-        <Score key={open.id} t={t} match={open} unsaved={unsaved} />
+        <Score key={open.id} t={t} match={open} />
       ) : (
         <>
           <Current t={t} />

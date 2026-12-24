@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useId, useState } from 'preact/hooks';
 import { LIMITS } from '../core/config';
 import { groupSizes } from '../core/draw';
+import { showCode } from '../core/live';
 import { fewestSlots, timetable } from '../core/schedule';
 import { formatTime, fromTimeInput, toTimeInput } from '../core/time';
 import {
@@ -27,11 +28,12 @@ import { ask } from './dialog';
 import { exportBackup, shareScores } from './files';
 import { Icon } from './Icon';
 import { pickFiles, scores } from './importFiles';
+import { askToJoin, goLive, leaveLive, liveAvailable, shareLink, useConnection } from './live';
 import { Finish } from './Matches';
 import { useOfflineStatus } from './offline';
 import { Page } from './Page';
 import { go } from './route';
-import { update } from './store';
+import { currentLive, update, useAppState } from './store';
 
 type Change = (t: Tournament) => Result<Tournament>;
 
@@ -62,6 +64,8 @@ interface FieldProps {
 function Field({ label, value, type = 'number', unit, hideLabel, disabled, onSave }: FieldProps) {
   const id = useId();
   const [error, setError] = useState<string | null>(null);
+  // What's being typed, so a score coming in from another phone doesn't wipe it.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <div class={`field ${type}`}>
       <label for={id} class={hideLabel ? 'hidden' : undefined}>{label}</label>
@@ -72,17 +76,16 @@ function Field({ label, value, type = 'number', unit, hideLabel, disabled, onSav
           inputMode={type === 'number' ? 'numeric' : undefined}
           maxLength={type === 'text' ? LIMITS.nameLength : undefined}
           autoComplete="off"
-          value={value}
+          value={draft ?? value}
           disabled={disabled}
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-error` : undefined}
           onFocus={(event) => type === 'text' && event.currentTarget.select()}
           onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+          onInput={(event) => setDraft(event.currentTarget.value)}
           onChange={async (event) => {
-            const input = event.currentTarget;
-            const problem = await onSave(input.value);
-            setError(problem);
-            if (problem !== null) input.value = value;
+            setError(await onSave(event.currentTarget.value));
+            setDraft(null);
           }}
         />
         {unit && <span class="unit">{unit}</span>}
@@ -133,11 +136,13 @@ function PairList({ t }: { t: Tournament }) {
   );
 }
 
+const everywhere = () => (currentLive() ? ' on every phone' : '');
+
 async function draw(count: number) {
   if (count > 0) {
     const yes = await ask({
       title: 'Draw again?',
-      body: `This makes new groups and clears ${scores(count)}. Export a backup first if you may need them.`,
+      body: `This makes new groups and clears ${scores(count)}${everywhere()}. Export a backup first if you may need them.`,
       confirm: 'Clear scores and draw again',
       danger: true,
     });
@@ -151,11 +156,11 @@ async function draw(count: number) {
 
 async function remove(count: number) {
   const yes =
-    count === 0 ||
+    (count === 0 && !currentLive()) ||
     (await ask({
       title: 'Remove the draw?',
-      body: `This clears ${scores(count)}. The pairs and settings stay.`,
-      confirm: 'Clear scores and remove draw',
+      body: `This ${count > 0 ? `clears ${scores(count)}` : 'takes the matches away'}${everywhere()}. The pairs and settings stay.`,
+      confirm: count > 0 ? 'Clear scores and remove draw' : 'Remove draw',
       danger: true,
     }));
   if (yes) update(removeDraw);
@@ -164,7 +169,7 @@ async function remove(count: number) {
 async function clear(count: number) {
   const yes = await ask({
     title: 'Clear all scores?',
-    body: `This clears ${scores(count)}. The groups and the schedule stay.`,
+    body: `This clears ${scores(count)}${everywhere()}. The groups and the schedule stay.`,
     confirm: 'Clear all scores',
     danger: true,
   });
@@ -248,6 +253,42 @@ function RulesRow({ t, which, title }: { t: Tournament; which: 'group' | 'knocko
   );
 }
 
+const LIVE_TEXT = {
+  connecting: 'Connecting…',
+  live: 'Every phone that joined sees the scores as they happen.',
+  offline: 'No connection right now. Scoring works as usual, and the scores go out once there is one.',
+  gone: 'These live scores have ended. All scores are still on this phone.',
+  outdated: 'Another phone uses a newer version of the app. Close the app and open it again to update it.',
+};
+
+function LiveRow() {
+  const { live } = useAppState();
+  const connection = useConnection();
+  if (!live) {
+    return (
+      <Row title="Live scores" value="Off">
+        <p class="note">Several phones can keep score and see each other's scores as they happen. Scoring goes on without a connection.</p>
+        <button type="button" class="button primary" onClick={goLive}>Go live</button>
+        <button type="button" class="button" onClick={askToJoin}>Join another phone</button>
+      </Row>
+    );
+  }
+  const working = connection === 'live' || connection === 'offline';
+  return (
+    <Row title="Live scores" value={working ? 'On' : ''}>
+      <p class="note">{LIVE_TEXT[connection]}</p>
+      {working && live.rev > 0 && (
+        <>
+          <p class="code">{showCode(live.code)}</p>
+          <button type="button" class="button primary" onClick={() => shareLink(live.code)}>Share the link</button>
+          <p class="note">Anyone with the link or the code can change scores, so send it only to the people who keep score.</p>
+        </>
+      )}
+      <button type="button" class="button" onClick={leaveLive}>Leave live scores</button>
+    </Row>
+  );
+}
+
 const OFFLINE_TEXT = {
   ready: 'Ready to use without a connection.',
   saving: 'Getting ready to work without a connection…',
@@ -259,6 +300,7 @@ export function Setup({ t }: { t: Tournament }) {
   const drawn = t.draw !== null;
   const plan = timetable(config, fewestSlots(groupSizes(config), config.courts));
   const offline = useOfflineStatus();
+  const { live } = useAppState();
 
   return (
     <Page title="Setup">
@@ -286,9 +328,10 @@ export function Setup({ t }: { t: Tournament }) {
         <TimesRow t={t} />
         <RulesRow t={t} which="group" title="Group matches" />
         <RulesRow t={t} which="knockout" title="Knockouts" />
+        {liveAvailable && (drawn || live) && <LiveRow />}
         {drawn && (
-          <Row title="Other phones and backup">
-            <p class="note">Share this with everyone who keeps score. Later, import their files here. Importing adds scores and never deletes one.</p>
+          <Row title="Files and backup">
+            <p class="note">Scores can also go from phone to phone as files, without a connection. Importing adds scores and never deletes one.</p>
             <button type="button" class="button" onClick={shareScores}>Share scores</button>
             <button type="button" class="button" onClick={pickFiles}>Import a file</button>
             <button type="button" class="button" onClick={exportBackup}>Export backup</button>
@@ -301,8 +344,13 @@ export function Setup({ t }: { t: Tournament }) {
       {!drawn && (
         <div class="start-draw">
           <button type="button" class="button primary wide" onClick={() => draw(0)}>Make the draw</button>
-          <p class="note">Already drawn on another phone?</p>
-          <button type="button" class="button plain" onClick={pickFiles}>Import the tournament</button>
+          {!live && (
+            <>
+              <p class="note">Already drawn on another phone?</p>
+              {liveAvailable && <button type="button" class="button plain" onClick={askToJoin}>Join live scores</button>}
+              <button type="button" class="button plain" onClick={pickFiles}>Import the tournament</button>
+            </>
+          )}
         </div>
       )}
 

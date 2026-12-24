@@ -1,15 +1,16 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { same, scoredElsewhere } from '../core/live';
 import { hasScore, mustChangeEnds, scoreOf, winnerOf } from '../core/scoring';
 import { lockedBy, pairName, playMatch, type Match, type MatchAction } from '../core/tournament';
-import type { Side, Tournament } from '../core/types';
+import type { Play, Side, Tournament } from '../core/types';
 import { useCourtLayout } from './courtLayout';
 import { ask, MenuButton } from './dialog';
 import { exportBackup } from './files';
 import { FinalScore } from './FinalScore';
 import { Icon } from './Icon';
 import { closeMatch } from './route';
-import { update } from './store';
+import { update, useAppState } from './store';
 import { useWakeLock } from './wakeLock';
 
 /** Takes the court's colour up into the phone's status bar while scoring. */
@@ -34,23 +35,27 @@ function Panel({ label, tone, children }: { label: string; tone: 'call' | 'resul
   );
 }
 
-export function Score({ t, match, unsaved }: { t: Tournament; match: Match; unsaved: boolean }) {
+export function Score({ t, match }: { t: Tournament; match: Match }) {
   useWakeLock();
   useCourtStatusBar();
   const { layout, turn } = useCourtLayout();
+  const { live, unsaved } = useAppState();
   const [typing, setTyping] = useState(false);
+  // The score as it stood when someone chose to go on here. A new point from the other phone ends that.
+  const [taken, setTaken] = useState<Play | null>(null);
   const act = (action: MatchAction) => update((latest) => playMatch(latest, match.id, action));
 
   const play = t.plays[match.id];
   const score = scoreOf(play);
   const winner = winnerOf(play, match.rules);
   const locked = lockedBy(t, match.stage);
-  const changing = mustChangeEnds(play, match.rules) && !locked;
+  const watching = !!live && !locked && scoredElsewhere(live, t, match.id) && !same(taken, play);
+  const changing = mustChangeEnds(play, match.rules) && !locked && !watching;
   const names: Record<Side, string> = { a: pairName(t, match.a.pair!), b: pairName(t, match.b.pair!) };
   const sides: Side[] = play?.swapped ? ['b', 'a'] : ['a', 'b'];
   const leader: Side = score.a >= score.b ? 'a' : 'b';
   const highFirst = `${score[leader]}–${score[leader === 'a' ? 'b' : 'a']}`;
-  const canUndo = !!play?.log && !locked;
+  const canUndo = !!play?.log && !locked && !watching;
 
   const clear = async () => {
     const yes = await ask({
@@ -80,7 +85,7 @@ export function Score({ t, match, unsaved }: { t: Tournament; match: Match; unsa
           <span>{match.title}, to {match.rules.target}</span>
         </h1>
         {layout === 'wide' && undo}
-        <button type="button" class="icon-button" aria-label="Swap sides" disabled={!!winner || !!locked || changing} onClick={() => act({ type: 'swap' })}>
+        <button type="button" class="icon-button" aria-label="Swap sides" disabled={!!winner || !!locked || changing || watching} onClick={() => act({ type: 'swap' })}>
           <Icon name="swap" />
         </button>
         <button type="button" class="icon-button" aria-label="Turn the court" onClick={turn}>
@@ -89,8 +94,8 @@ export function Score({ t, match, unsaved }: { t: Tournament; match: Match; unsa
         <MenuButton
           label="Match options"
           actions={[
-            { label: 'Enter final score', icon: 'edit', disabled: !!locked, run: () => setTyping(true) },
-            { label: 'Clear score', icon: 'close', danger: true, disabled: !hasScore(play) || !!locked, run: clear },
+            { label: 'Enter final score', icon: 'edit', disabled: !!locked || watching, run: () => setTyping(true) },
+            { label: 'Clear score', icon: 'close', danger: true, disabled: !hasScore(play) || !!locked || watching, run: clear },
           ]}
         />
       </header>
@@ -98,6 +103,12 @@ export function Score({ t, match, unsaved }: { t: Tournament; match: Match; unsa
       {unsaved && (
         <button type="button" class="unsaved" onClick={exportBackup}>
           Scores aren't being saved. Tap to export a backup.
+        </button>
+      )}
+
+      {watching && (
+        <button type="button" class="watching" onClick={() => setTaken(play!)}>
+          {winner ? 'Scored on another phone. Change it here?' : 'Another phone is scoring. Take over?'}
         </button>
       )}
 
@@ -109,7 +120,7 @@ export function Score({ t, match, unsaved }: { t: Tournament; match: Match; unsa
             class="half"
             aria-label={`Point for ${names[side]}, now ${score[side]}`}
             data-side={side}
-            disabled={winner !== null || locked !== null || changing}
+            disabled={winner !== null || locked !== null || changing || watching}
             onClick={() => act({ type: 'point', side })}
           >
             <span class="half-name">{names[side]}</span>

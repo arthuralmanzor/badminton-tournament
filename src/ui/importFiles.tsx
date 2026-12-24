@@ -1,54 +1,15 @@
-import { useState } from 'preact/hooks';
 import { readBackup, type Backup } from '../core/backup';
-import { mergeScores, sameDraw, type Choice as Side, type Conflict, type Merge } from '../core/merge';
-import { scoreOf, winnerOf } from '../core/scoring';
+import { mergeScores, sameDraw, type Choice, type Merge } from '../core/merge';
 import { allMatches, matchName, scoredCount } from '../core/tournament';
-import type { Play, Tournament } from '../core/types';
-import { Choice } from './Choice';
-import { ask, Modal, openDialog, tell } from './dialog';
+import type { Tournament } from '../core/types';
+import { ConflictForm } from './ConflictForm';
+import { ask, openDialog, tell } from './dialog';
 import { go } from './route';
-import { current, update } from './store';
+import { commit, current, currentLive, update } from './store';
 
 export const scores = (count: number) => (count === 1 ? '1 score' : `${count} scores`);
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
-
-function ConflictForm({ conflicts, onDone }: { conflicts: Conflict[]; onDone: (choices: Record<string, Side> | null) => void }) {
-  const [choices, setChoices] = useState<Record<string, Side>>({});
-  const t = current();
-  const label = (conflict: Conflict, play: Play) => {
-    const { a, b } = scoreOf(play);
-    return `${a}–${b}${winnerOf(play, conflict.match.rules) ? '' : ', not finished'}`;
-  };
-  return (
-    <Modal label="Which score is right?" onCancel={() => onDone(null)}>
-      <h2>Which score is right?</h2>
-      <p>
-        {conflicts.length === 1 ? 'This match has' : 'These matches have'} a different score on each phone. Nothing is imported until you choose.
-      </p>
-      <div class="conflicts">
-        {conflicts.map((conflict) => (
-          <Choice
-            key={conflict.match.id}
-            legend={matchName(t, conflict.match)}
-            value={choices[conflict.match.id] ?? null}
-            options={[
-              { value: 'mine', label: `This phone: ${label(conflict, conflict.mine)}` },
-              { value: 'theirs', label: `The file: ${label(conflict, conflict.theirs)}` },
-            ]}
-            onPick={(side) => setChoices({ ...choices, [conflict.match.id]: side })}
-          />
-        ))}
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="button" onClick={() => onDone(null)}>Cancel</button>
-        <button type="button" class="button primary" disabled={conflicts.some(({ match }) => !choices[match.id])} onClick={() => onDone(choices)}>
-          Import scores
-        </button>
-      </div>
-    </Modal>
-  );
-}
 
 function summary({ tournament: t, taken, locked, otherPairs }: Merge): string {
   const names = (matches: Merge['taken']) => listFormat.format(matches.map((match) => matchName(t, match)));
@@ -61,7 +22,7 @@ function summary({ tournament: t, taken, locked, otherPairs }: Merge): string {
 }
 
 async function addScores(theirs: Tournament) {
-  let choices: Record<string, Side> = {};
+  let choices: Record<string, Choice> = {};
   for (;;) {
     const merge = mergeScores(current(), theirs, choices);
     if (!merge.ok) return tell("These scores can't be imported", `${merge.error} Nothing on this phone has changed.`);
@@ -71,7 +32,16 @@ async function addScores(theirs: Tournament) {
       return tell('Scores imported', summary(merge.value));
     }
     // A choice can change who plays the semifinals, so later matches are compared again after it.
-    const chosen = await openDialog<Record<string, Side> | null>((done) => <ConflictForm conflicts={conflicts} onDone={done} />);
+    const chosen = await openDialog<Record<string, Choice> | null>((done) => (
+      <ConflictForm
+        conflicts={conflicts}
+        other="The file"
+        note="Nothing is imported until you choose."
+        confirm="Import scores"
+        onDone={done}
+        onCancel={() => done(null)}
+      />
+    ));
     if (!chosen) return;
     choices = { ...choices, ...chosen };
   }
@@ -89,12 +59,13 @@ async function replaceEverything({ savedAt, tournament }: Backup) {
       `The file from ${saved} has ${tournament.config.pairs.length} pairs and ${contents}.`,
       here.draw && tournament.draw && "It comes from a different draw, so its scores can't be added to the ones here.",
       `Opening it replaces everything on this phone${count > 0 ? ` and clears ${scores(count)}. Export a backup first if you may need them` : ''}.`,
+      currentLive() && 'This phone also leaves the live scores. The other phones go on without it.',
     ].filter(Boolean).join(' '),
     confirm: count > 0 ? 'Clear scores and open' : 'Open',
     danger: count > 0,
   });
   if (!yes) return;
-  update(() => tournament);
+  commit(tournament, null);
   if (tournament.draw) go('matches');
 }
 

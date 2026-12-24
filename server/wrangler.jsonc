@@ -1,0 +1,16 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "badminton-live",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "badminton-live",
+      // The database online. It opens nothing without the account's own login.
+      "database_id": "dd5e2710-2ab1-4631-8aa6-516530b99e64",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -1,5 +1,4 @@
-import type { ComponentChildren } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { readBackup, type Backup } from '../core/backup';
 import { mergeScores, sameDraw, type Choice as Side, type Conflict, type Merge } from '../core/merge';
 import { scoreOf, winnerOf } from '../core/scoring';
@@ -7,6 +6,7 @@ import { allMatches, matchName, scoredCount } from '../core/tournament';
 import type { Play, Tournament } from '../core/types';
 import { Choice } from './Choice';
 import { ask, Modal, openDialog, tell } from './dialog';
+import { go } from './route';
 import { current, update } from './store';
 
 export const scores = (count: number) => (count === 1 ? '1 score' : `${count} scores`);
@@ -93,7 +93,9 @@ async function replaceEverything({ savedAt, tournament }: Backup) {
     confirm: count > 0 ? 'Clear scores and open' : 'Open',
     danger: count > 0,
   });
-  if (yes) update(() => tournament);
+  if (!yes) return;
+  update(() => tournament);
+  if (tournament.draw) go('matches');
 }
 
 async function importFile(file: File) {
@@ -102,27 +104,27 @@ async function importFile(file: File) {
   await (sameDraw(current(), backup.value.tournament) ? addScores(backup.value.tournament) : replaceEverything(backup.value));
 }
 
-export function ImportButton({ children }: { children: ComponentChildren }) {
-  const picker = useRef<HTMLInputElement>(null);
+let input: HTMLInputElement | null = null;
+
+/** Opens the phone's file picker. It has to be called from a tap. */
+export const pickFiles = () => input?.click();
+
+export function ImportInput() {
   return (
-    <>
-      <button type="button" class="button" onClick={() => picker.current?.click()}>{children}</button>
-      <input
-        ref={picker}
-        type="file"
-        multiple
-        accept=".json,.txt,application/json,text/plain"
-        class="hidden"
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={async (event) => {
-          const input = event.currentTarget;
-          const files = [...(input.files ?? [])];
-          // Lets the same file be picked again.
-          input.value = '';
-          for (const file of files) await importFile(file);
-        }}
-      />
-    </>
+    <input
+      ref={(element) => void (input = element)}
+      type="file"
+      multiple
+      accept=".json,.txt,application/json,text/plain"
+      class="hidden"
+      tabIndex={-1}
+      aria-hidden="true"
+      onChange={async (event) => {
+        const files = [...(event.currentTarget.files ?? [])];
+        // Lets the same file be picked again.
+        event.currentTarget.value = '';
+        for (const file of files) await importFile(file);
+      }}
+    />
   );
 }

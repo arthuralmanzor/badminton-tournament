@@ -1,20 +1,32 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { Icon, type IconName } from './Icon';
 
-export function Modal({ label, onCancel, children }: { label: string; onCancel: () => void; children: ComponentChildren }) {
+interface ModalProps {
+  label: string;
+  /** A sheet comes up from the bottom and closes with a tap outside it. */
+  sheet?: boolean;
+  /** Stays the way the phone is held, for dialogs that open the keyboard on a turned court. */
+  upright?: boolean;
+  onCancel: () => void;
+  children: ComponentChildren;
+}
+
+export function Modal({ label, sheet, upright, onCancel, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
   return (
     <dialog
       ref={ref}
-      class="modal"
+      class={`modal${sheet ? ' sheet' : ''}${upright ? ' upright' : ''}`}
       aria-label={label}
       onCancel={(event) => {
         event.preventDefault();
         onCancel();
       }}
+      onClick={(event) => sheet && event.target === event.currentTarget && onCancel()}
     >
-      {children}
+      <div class="modal-body">{children}</div>
     </dialog>
   );
 }
@@ -72,3 +84,43 @@ export const ask = (question: Question) =>
   ));
 
 export const tell = (title: string, body: string) => ask({ title, body });
+
+export interface Action {
+  label: string;
+  icon: IconName;
+  danger?: boolean;
+  disabled?: boolean;
+  run: () => void;
+}
+
+export const openMenu = (label: string, actions: Action[]) =>
+  openDialog<void>((done) => (
+    <Modal label={label} sheet onCancel={done}>
+      <ul class="menu">
+        {actions.map((action) => (
+          <li key={action.label}>
+            <button
+              type="button"
+              class={action.danger ? 'danger' : undefined}
+              disabled={action.disabled}
+              onClick={() => {
+                done();
+                // Straight from the tap, because sharing and picking a file only work from one.
+                action.run();
+              }}
+            >
+              <Icon name={action.icon} />
+              {action.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" class="button wide" onClick={() => done()}>Close</button>
+    </Modal>
+  ));
+
+export const MenuButton = ({ label, actions }: { label: string; actions: Action[] }) => (
+  <button type="button" class="icon-button" aria-label={label} aria-haspopup="dialog" onClick={() => openMenu(label, actions)}>
+    <Icon name="more" />
+  </button>
+);

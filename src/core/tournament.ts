@@ -165,6 +165,46 @@ export function statusOf(t: Tournament, match: Match): MatchStatus {
 export const unfinished = (t: Tournament) =>
   allMatches(t).filter((match) => ['ready', 'live'].includes(statusOf(t, match)) && !lockedBy(t, match.stage));
 
+/** A pair that has to finish on another court first. */
+export interface Busy {
+  pair: string;
+  court: number;
+}
+
+export interface Board {
+  /** What each court is playing, or its next match when nothing is under way there. */
+  now: { match: Match; busy: Busy | null }[];
+  later: Match[];
+  done: Match[];
+}
+
+/** The matches as the day stands: each court moves on as soon as its own match is finished. */
+export function boardOf(t: Tournament): Board {
+  const matches = allMatches(t);
+  const done = matches.filter((match) => statusOf(t, match) === 'done');
+  const open = matches.filter((match) => !done.includes(match));
+  const now = Array.from({ length: t.config.courts }, (_, i) => i + 1).flatMap((court) => {
+    const here = open.filter((match) => match.court === court);
+    const live = here.filter((match) => statusOf(t, match) === 'live');
+    return live.length > 0 ? live : here.slice(0, 1).filter((match) => statusOf(t, match) === 'ready');
+  });
+  const pairs = (match: Match) => [match.a.pair, match.b.pair];
+  const busy = (match: Match): Busy | null => {
+    if (statusOf(t, match) === 'live') return null;
+    const ahead = now.filter((other) => other !== match && (statusOf(t, other) === 'live' || other.startsAt < match.startsAt));
+    for (const other of ahead) {
+      const pair = pairs(match).find((id) => pairs(other).includes(id));
+      if (pair) return { pair, court: other.court };
+    }
+    return null;
+  };
+  return {
+    now: now.map((match) => ({ match, busy: busy(match) })),
+    later: open.filter((match) => !now.includes(match)),
+    done,
+  };
+}
+
 /** What locked a stage's scores, or null while they can still change. */
 export function lockedBy(t: Tournament, stage: Stage): 'semifinals' | 'finals' | null {
   const started = (...ids: string[]) => ids.some((id) => hasScore(t.plays[id]));

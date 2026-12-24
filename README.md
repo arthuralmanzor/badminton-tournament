@@ -22,9 +22,18 @@ The site has to be online for the first visit of each phone. After that no phone
 
 Keep the same address once people use it. Scores belong to the address, so a new one starts empty. Export a backup first if you have to move.
 
+## Scoring a match
+
+Tap a side to give it a point. Two icons at the top make the screen match the court in front of you:
+
+- The rotate icon turns the court between landscape, with the net down the middle, and upright. It works with the phone's own rotation locked, and the phone remembers the choice.
+- The arrows swap which pair is on which side.
+
+Each court moves to its next match as soon as its own is finished. The times are the plan, so they stay the same when a match runs short or long.
+
 ## Scoring on several phones
 
-1. One person makes the draw, then taps Share scores in Matches and sends the file to the others.
+1. One person makes the draw, then opens the menu at the top of Matches, taps Share scores and sends the file to the others.
 2. Everyone else opens the site, taps Import the tournament in Setup and picks that file. Nobody else makes a draw. A second draw has other groups, so its scores can't be added.
 3. Each person scores their own matches. No connection is needed.
 4. After the group matches, everyone sends their file to one phone, which imports them all. That phone then knows the semifinals and shares its file back.
@@ -34,7 +43,7 @@ Importing adds scores and never deletes one, and the same file can be imported t
 
 A match is recognised by its draw and its two pairs. The court isn't part of that, because a match can move to another court.
 
-If a phone breaks or a file is lost, use Add a finished match in Matches and type the result.
+If a phone breaks or a file is lost, use Add a finished match in the same menu and type the result.
 
 ## Before the day
 

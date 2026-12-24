@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { rankGroup } from '../../src/core/standings';
 import {
   addPair,
+  allMatches,
+  boardOf,
   changeCourts,
   changeFormat,
   changeRules,
@@ -93,6 +95,62 @@ describe('advancing', () => {
     expect(table.rows.map((row) => row.pair)).toEqual(byLot);
     expect(table.ties).toEqual([{ by: 'random draw', pairs: byLot }]);
     expect(rankGroup(t.draw!.groups[0]!, [], t.draw!.lots).ties).toEqual([{ by: 'random draw', pairs: byLot }]);
+  });
+});
+
+describe('the board', () => {
+  const ids = (matches: { id: string }[]) => matches.map((m) => m.id);
+  const now = (t: Tournament) => boardOf(t).now.map(({ match: m }) => m.id);
+
+  test('starts with the first match of each court', () => {
+    const t = drawn();
+    expect(now(t)).toEqual(ids(t.draw!.matches.slice(0, 2)));
+    expect(boardOf(t).later).toHaveLength(14);
+    expect(boardOf(t).done).toEqual([]);
+  });
+
+  test('a court moves on when its own match ends, without waiting for the other court', () => {
+    const t = drawn();
+    const [first, second, third] = t.draw!.matches;
+    const moved = win(t, first!.id, 'a');
+    expect(now(moved)).toEqual([third!.id, second!.id]);
+    expect(ids(boardOf(moved).done)).toEqual([first!.id]);
+  });
+
+  test('a match under way stays up, even when it was started out of order', () => {
+    const t = drawn();
+    const later = t.draw!.matches.find((m) => m.court === 1 && m.slot === 3)!;
+    expect(now(point(t, later.id))[0]).toBe(later.id);
+  });
+
+  test('the semifinals come up once the last group match is done, then the finals', () => {
+    const t = groupsPlayed();
+    const last = t.draw!.matches.at(-1)!;
+    const almost = playMatch(t, last.id, { type: 'clear' });
+    expect(now(almost)).toEqual([last.id]);
+    expect(now(t)).toEqual(['sf1', 'sf2']);
+    expect(now(semisPlayed())).toEqual(['final', 'third']);
+    const over = win(win(semisPlayed(), 'final', 'a'), 'third', 'a');
+    expect(boardOf(over)).toMatchObject({ now: [], later: [] });
+  });
+
+  test.each([4, 5, 6, 7, 8, 9, 10, 11, 12])('%i pairs: says so when a pair is still on another court', (pairs) => {
+    let t = drawn({ pairs });
+    // Court 1 always finishes first, which pushes its next match against court 2 as hard as possible.
+    while (boardOf(t).now.length > 0) {
+      const board = boardOf(t);
+      const free = board.now.filter(({ busy }) => !busy).flatMap(({ match: m }) => [m.a.pair, m.b.pair]);
+      expect(new Set(free).size).toBe(free.length);
+      expect(board.now.some(({ busy }) => !busy)).toBe(true);
+      for (const { busy } of board.now) {
+        if (!busy) continue;
+        const there = board.now.find(({ match: m }) => m.court === busy.court)!.match;
+        expect([there.a.pair, there.b.pair]).toContain(busy.pair);
+      }
+      expect(board.now.length + board.later.length + board.done.length).toBe(allMatches(t).length);
+      t = win(t, board.now.find(({ busy }) => !busy)!.match.id, 'a');
+    }
+    expect(podium(t)).not.toBeNull();
   });
 });
 

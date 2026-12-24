@@ -4,6 +4,7 @@ import { formatTime } from '../core/time';
 import { matchName, pairName, playMatch, type Match } from '../core/tournament';
 import type { Side, Tournament } from '../core/types';
 import { ask, Modal } from './dialog';
+import { Icon } from './Icon';
 import { update } from './store';
 
 const SIDES = ['a', 'b'] as const;
@@ -53,7 +54,7 @@ export function FinalScore({ t, matches, pick, onDone }: FinalScoreProps) {
   const title = pick ? 'Add a finished match' : 'Final score';
 
   return (
-    <Modal label={title} onCancel={onDone}>
+    <Modal label={title} upright onCancel={onDone}>
       <form
         noValidate
         onSubmit={(event) => {
@@ -108,14 +109,17 @@ export function FinalScore({ t, matches, pick, onDone }: FinalScoreProps) {
           <button type="submit" class="button primary" disabled={!match}>{existing ? 'Replace score' : 'Save score'}</button>
         </div>
         {names && (
-          <div class="no-show">
-            <h3>No-show</h3>
+          <details class="no-show">
+            <summary>
+              Someone didn't show up
+              <Icon name="down" />
+            </summary>
             {SIDES.map((side) => (
               <button key={side} type="button" class="button" onClick={() => noShow(side)}>
                 {names[side]} didn't show up
               </button>
             ))}
-          </div>
+          </details>
         )}
       </form>
     </Modal>

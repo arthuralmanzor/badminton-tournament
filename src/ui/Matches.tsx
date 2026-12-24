@@ -1,134 +1,172 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { scoreOf, winnerOf } from '../core/scoring';
 import { formatDuration, formatTime } from '../core/time';
-import { allMatches, dayPlan, pairName, statusOf, unfinished, type Entrant, type Match } from '../core/tournament';
+import { allMatches, boardOf, dayPlan, pairName, statusOf, unfinished, type Busy, type Entrant, type Match } from '../core/tournament';
 import type { Side, Tournament } from '../core/types';
 import { shareScores } from './files';
 import { FinalScore } from './FinalScore';
-import { ImportButton } from './importFiles';
+import { Icon } from './Icon';
+import { pickFiles } from './importFiles';
+import { Page } from './Page';
 import { go, openMatch } from './route';
+
+const SIDES = ['a', 'b'] as const;
 
 const entrantName = (t: Tournament, entrant: Entrant) => (entrant.pair ? pairName(t, entrant.pair) : entrant.place);
 
-function MatchCard({ t, match }: { t: Tournament; match: Match }) {
-  const status = statusOf(t, match);
-  const play = t.plays[match.id];
-  const score = scoreOf(play);
-  const winner = winnerOf(play, match.rules);
-  const line = (side: Side) => (
-    <span class={`line${winner === side ? ' winner' : ''}${match[side].pair ? '' : ' unknown'}`}>
-      <span class="name">{entrantName(t, match[side])}</span>
-      {(status === 'live' || status === 'done') && <span class="points">{score[side]}</span>}
-    </span>
-  );
+/** The match a court is on now. The only filled cards in the app, because they are what gets tapped. */
+function CourtCard({ t, match, busy }: { t: Tournament; match: Match; busy: Busy | null }) {
+  const live = statusOf(t, match) === 'live';
+  const score = scoreOf(t.plays[match.id]);
   return (
-    <button type="button" class={`match ${status}`} disabled={status === 'waiting'} data-match={match.id} onClick={() => openMatch(match.id)}>
-      <span class="match-head">
-        <span>Court {match.court}</span>
-        <span>{status === 'live' ? <strong class="live-tag">Playing</strong> : match.title}</span>
+    <button type="button" class="court-card" data-match={match.id} onClick={() => openMatch(match.id)}>
+      <span class="court-card-head">
+        <span>Court {match.court}{match.stage !== 'group' && `, ${match.title.toLowerCase()}`}</span>
+        <span>{formatTime(match.startsAt)}</span>
       </span>
-      {line('a')}
-      {line('b')}
+      <span class="court-card-pairs">
+        {SIDES.map((side) => (
+          <span key={side}>
+            <span class="name">{entrantName(t, match[side])}</span>
+            {live && <span class="points">{score[side]}</span>}
+          </span>
+        ))}
+        {!live && <span class="start">Start</span>}
+      </span>
+      {busy && <span class="busy">{pairName(t, busy.pair)} play on court {busy.court} first.</span>}
     </button>
   );
 }
 
-interface Slot {
-  startsAt: number;
-  matches: Match[];
-}
-
-function slotsOf(matches: Match[]): Slot[] {
-  const slots: Slot[] = [];
-  for (const match of matches) {
-    const slot = slots.find((s) => s.startsAt === match.startsAt);
-    if (slot) slot.matches.push(match);
-    else slots.push({ startsAt: match.startsAt, matches: [match] });
-  }
-  return slots;
-}
-
-function Actions({ t }: { t: Tournament }) {
-  const [adding, setAdding] = useState(false);
-  const open = unfinished(t);
+function MatchRow({ t, match }: { t: Tournament; match: Match }) {
+  const winner = winnerOf(t.plays[match.id], match.rules);
+  const score = scoreOf(t.plays[match.id]);
+  const line = (side: Side) => (
+    <span class={winner === side ? 'winner' : undefined}>
+      <span class="name">{entrantName(t, match[side])}</span>
+      {winner && <span class="points">{score[side]}</span>}
+    </span>
+  );
   return (
-    <div class="actions">
-      <button type="button" class="button" onClick={shareScores}>Share scores</button>
-      <ImportButton>Import scores</ImportButton>
-      <button type="button" class="button" disabled={open.length === 0} onClick={() => setAdding(true)}>Add a finished match</button>
-      {adding && <FinalScore t={t} matches={open} pick onDone={() => setAdding(false)} />}
-    </div>
+    <button type="button" class="match" disabled={statusOf(t, match) === 'waiting'} data-match={match.id} onClick={() => openMatch(match.id)}>
+      <span class="pairs">
+        {line('a')}
+        {line('b')}
+      </span>
+      {!winner && <span class="where">Court {match.court}</span>}
+    </button>
+  );
+}
+
+const STAGES = { group: null, semi: 'Semifinals', final: 'Final and 3rd place' };
+
+function Schedule({ t, matches }: { t: Tournament; matches: Match[] }) {
+  const slots = [...new Set(matches.map((match) => match.startsAt))];
+  return (
+    <ol class="schedule">
+      {slots.map((startsAt) => {
+        const together = matches.filter((match) => match.startsAt === startsAt);
+        const stage = STAGES[together[0]!.stage];
+        return (
+          <li key={startsAt}>
+            <h3>
+              {formatTime(startsAt)}
+              {stage && <span>{stage}</span>}
+            </h3>
+            {together.map((match) => (
+              <MatchRow key={match.id} t={t} match={match} />
+            ))}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
 export function Matches({ t }: { t: Tournament }) {
-  const next = useRef<HTMLElement>(null);
-  useEffect(() => next.current?.scrollIntoView({ block: 'start' }), []);
-
+  const [adding, setAdding] = useState(false);
   const plan = dayPlan(t);
   if (!plan) {
     return (
-      <div class="empty">
-        <h2>No draw yet</h2>
-        <p>Enter the pairs in Setup and make the draw. The matches and their times show up here.</p>
-        <button type="button" class="button primary" onClick={() => go('setup')}>
-          Go to Setup
-        </button>
-        <p>Is it already drawn on another phone? Import the file shared from there.</p>
-        <ImportButton>Import the tournament</ImportButton>
-      </div>
+      <Page title="Matches">
+        <div class="empty">
+          <h2>No draw yet</h2>
+          <p>Enter the pairs and make the draw. The matches show up here.</p>
+          <button type="button" class="button primary" onClick={() => go('setup')}>Go to Setup</button>
+          <button type="button" class="button plain" onClick={pickFiles}>Import from another phone</button>
+        </div>
+      </Page>
     );
   }
 
-  const matches = allMatches(t);
-  const sections = [
-    { title: 'Group matches', note: null, stage: 'group' },
-    { title: 'Semifinals', note: t.config.breakAfterGroups, stage: 'semi' },
-    { title: 'Final and 3rd place', note: t.config.breakBeforeFinal, stage: 'final' },
-  ].map((section) => ({ ...section, slots: slotsOf(matches.filter((match) => match.stage === section.stage)) }));
-  // The first slot that still has a match to finish.
-  const isOpen = (slot: Slot) => slot.matches.some((match) => statusOf(t, match) !== 'done');
-  const firstOpen = sections.flatMap((section) => section.slots).find(isOpen);
-  const startOfDay = sections[0]!.slots[0];
+  const { now, later, done } = boardOf(t);
+  const open = unfinished(t);
+  const total = allMatches(t).length;
 
   return (
-    <div class="matches">
-      <Actions t={t} />
-      {plan.overrun > 0 && <OverrunWarning finishesAt={plan.finishesAt} endsAt={t.config.endsAt} />}
-      {sections.map((section) => (
-        <section key={section.stage}>
-          <h2 class="section-title">
-            {section.title}
-            {section.note !== null && section.note > 0 && <span>after a {section.note} min break</span>}
-          </h2>
-          {section.slots.map((slot) => (
-            <section
-              key={slot.startsAt}
-              class={slot === firstOpen ? 'slot next' : 'slot'}
-              ref={slot === firstOpen && slot !== startOfDay ? next : undefined}
-            >
-              <h3 class="slot-time">
-                {formatTime(slot.startsAt)}
-                {slot === firstOpen && <span>{slot.matches.some((match) => statusOf(t, match) !== 'ready') ? 'Now' : 'Up next'}</span>}
-              </h3>
-              <div class="slot-courts">
-                {slot.matches.map((match) => (
-                  <MatchCard key={match.id} t={t} match={match} />
-                ))}
-              </div>
-            </section>
-          ))}
+    <Page
+      title="Matches"
+      menu={[
+        { label: 'Add a finished match', icon: 'plus', disabled: open.length === 0, run: () => setAdding(true) },
+        { label: 'Share scores', icon: 'share', run: shareScores },
+        { label: 'Import scores', icon: 'import', run: pickFiles },
+      ]}
+    >
+      <div class="progress">
+        <progress max={total} value={done.length} aria-label="Matches played" />
+        <p>
+          <span>{done.length} of {total} played</span>
+          {done.length < total && <Finish finishesAt={plan.finishesAt} endsAt={t.config.endsAt} />}
+        </p>
+      </div>
+
+      {now.length > 0 && (
+        <section>
+          <h2 class="section-title">On court</h2>
+          <div class="court-cards">
+            {now.map(({ match, busy }) => (
+              <CourtCard key={match.id} t={t} match={match} busy={busy} />
+            ))}
+          </div>
         </section>
-      ))}
-    </div>
+      )}
+
+      {later.length > 0 && (
+        <section>
+          <h2 class="section-title">Next</h2>
+          <Schedule t={t} matches={later} />
+        </section>
+      )}
+
+      {done.length === total && (
+        <div class="empty">
+          <h2>All matches played</h2>
+          <button type="button" class="button primary" onClick={() => go('standings')}>See the results</button>
+        </div>
+      )}
+
+      {done.length > 0 && (
+        <details class="finished">
+          <summary>
+            <span>Finished</span>
+            <span class="value">{done.length}</span>
+            <Icon name="down" />
+          </summary>
+          <Schedule t={t} matches={done} />
+        </details>
+      )}
+
+      {adding && <FinalScore t={t} matches={open} pick onDone={() => setAdding(false)} />}
+    </Page>
   );
 }
 
-export function OverrunWarning({ finishesAt, endsAt }: { finishesAt: number; endsAt: number }) {
+/** When the day is planned to end, as a warning once that is past the booking. */
+export function Finish({ finishesAt, endsAt }: { finishesAt: number; endsAt: number }) {
+  if (finishesAt <= endsAt) return <span>Planned finish {formatTime(finishesAt)}</span>;
   return (
-    <p class="warning" role="status">
-      <strong>Runs past the booking.</strong> The planned finish is {formatTime(finishesAt)} and the courts are booked until{' '}
-      {formatTime(endsAt)}. That's {formatDuration(finishesAt - endsAt)} too long.
-    </p>
+    <strong class="overrun" role="status">
+      Planned finish {formatTime(finishesAt)}, {formatDuration(finishesAt - endsAt)} past the booking
+    </strong>
   );
 }

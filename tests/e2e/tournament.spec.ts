@@ -32,8 +32,8 @@ async function play(page: Page, game: Game, midway?: () => Promise<void>) {
     }
     if (midway && i === rallies.length - 4) await midway();
   }
-  await expect(page.getByRole('status')).toHaveText(`${winner} won ${target}–${loserScore}`);
-  await page.getByRole('button', { name: 'Matches' }).click();
+  await expect(page.getByRole('heading', { name: `${winner} won ${target}–${loserScore}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
 }
 
 test('plays a full 8-pair tournament offline, with a reload midway', async ({ page }) => {
@@ -42,6 +42,7 @@ test('plays a full 8-pair tournament offline, with a reload midway', async ({ pa
   await page.reload();
 
   await page.getByLabel('Pair 1 name').fill('Ana & Ben');
+  await page.getByText('Draw', { exact: true }).click();
   await page.getByText('Seeded by list order').click();
   await page.getByRole('button', { name: 'Make the draw' }).click();
 
@@ -51,7 +52,7 @@ test('plays a full 8-pair tournament offline, with a reload midway', async ({ pa
     const [winner, loser] = x < y ? [x, y] : [y, x];
     return { id, winner: name(winner), loser: name(loser), loserScore: 5 + loser, target, changeEndsAt };
   };
-  const ids = await page.locator('.match:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
+  const ids = await page.locator('[data-match]:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
   expect(ids).toHaveLength(12);
 
   for (const [i, id] of ids.entries()) {
@@ -65,15 +66,18 @@ test('plays a full 8-pair tournament offline, with a reload midway', async ({ pa
   }
 
   await play(page, game('sf1', 1, 3, 31, 16));
+  await page.getByText('Finished', { exact: true }).click();
   await page.locator(`[data-match="${ids[0]}"]`).click();
   await expect(page.getByText('Locked, because the semifinals have started.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Clear' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Matches' }).click();
+  await page.getByRole('button', { name: 'Match options' }).click();
+  await expect(page.getByRole('button', { name: 'Clear score' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
   await play(page, game('sf2', 2, 4, 31, 16));
   await play(page, game('final', 1, 2, 31, 16));
   await play(page, game('third', 3, 4, 31, 16));
 
-  await expect(page.getByText('All matches played')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'All matches played' })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Standings' }).click();
   const podium = page.locator('.podium');

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { same, scoredElsewhere } from '../core/live';
+import { onlyWatches, same, scoredElsewhere } from '../core/live';
 import { hasScore, mustChangeEnds, scoreOf, winnerOf } from '../core/scoring';
 import { lockedBy, pairName, playMatch, type Match, type MatchAction } from '../core/tournament';
 import type { Play, Side, Tournament } from '../core/types';
@@ -49,7 +49,9 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
   const score = scoreOf(play);
   const winner = winnerOf(play, match.rules);
   const locked = lockedBy(t, match.stage);
-  const watching = !!live && !locked && scoredElsewhere(live, t, match.id) && !same(taken, play);
+  const spectator = onlyWatches(live);
+  const elsewhere = !!live && !spectator && !locked && scoredElsewhere(live, t, match.id) && !same(taken, play);
+  const watching = spectator || elsewhere;
   const changing = mustChangeEnds(play, match.rules) && !locked && !watching;
   const names: Record<Side, string> = { a: pairName(t, match.a.pair!), b: pairName(t, match.b.pair!) };
   const sides: Side[] = play?.swapped ? ['b', 'a'] : ['a', 'b'];
@@ -67,7 +69,9 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
     if (yes) act({ type: 'clear' });
   };
 
-  const undo = (
+  const undo = spectator ? (
+    <span class="only-watching">Watching only</span>
+  ) : (
     <button type="button" class="undo" disabled={!canUndo} onClick={() => act({ type: 'undo' })}>
       <Icon name="undo" />
       Undo
@@ -85,19 +89,23 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
           <span>{match.title}, to {match.rules.target}</span>
         </h1>
         {layout === 'wide' && undo}
-        <button type="button" class="icon-button" aria-label="Swap sides" disabled={!!winner || !!locked || changing || watching} onClick={() => act({ type: 'swap' })}>
-          <Icon name="swap" />
-        </button>
+        {!spectator && (
+          <button type="button" class="icon-button" aria-label="Swap sides" disabled={!!winner || !!locked || changing || watching} onClick={() => act({ type: 'swap' })}>
+            <Icon name="swap" />
+          </button>
+        )}
         <button type="button" class="icon-button" aria-label="Turn the court" onClick={turn}>
           <Icon name="rotate" />
         </button>
-        <MenuButton
-          label="Match options"
-          actions={[
-            { label: 'Enter final score', icon: 'edit', disabled: !!locked || watching, run: () => setTyping(true) },
-            { label: 'Clear score', icon: 'close', danger: true, disabled: !hasScore(play) || !!locked || watching, run: clear },
-          ]}
-        />
+        {!spectator && (
+          <MenuButton
+            label="Match options"
+            actions={[
+              { label: 'Enter final score', icon: 'edit', disabled: !!locked || watching, run: () => setTyping(true) },
+              { label: 'Clear score', icon: 'close', danger: true, disabled: !hasScore(play) || !!locked || watching, run: clear },
+            ]}
+          />
+        )}
       </header>
 
       {unsaved && (
@@ -106,7 +114,7 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
         </button>
       )}
 
-      {watching && (
+      {elsewhere && (
         <button type="button" class="watching" onClick={() => setTaken(play!)}>
           {winner ? 'Scored on another phone. Change it here?' : 'Another phone is scoring. Take over?'}
         </button>
@@ -139,7 +147,7 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
         {winner && (
           <Panel label="Match finished" tone="result">
             <h2>{names[winner]} won {highFirst}</h2>
-            {locked && <p>Locked, because the {locked} have started. Clear their scores to change this one.</p>}
+            {locked && !spectator && <p>Locked, because the {locked} have started. Clear their scores to change this one.</p>}
             <button type="button" class="button primary" onClick={closeMatch}>Done</button>
           </Panel>
         )}

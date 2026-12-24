@@ -26,7 +26,7 @@ async function drawAndGoLive(page: Page, url: string): Promise<string> {
   await tab(page, 'Setup');
   await page.getByText('Live scores', { exact: true }).click();
   await page.getByRole('button', { name: 'Go live' }).click();
-  const code = await page.locator('.code').textContent();
+  const code = await page.locator('.code').first().textContent();
   await expect(status(page)).toHaveText('Live');
   await tab(page, 'Matches');
   return code!;
@@ -144,6 +144,52 @@ test('two phones keep score live, also through a lost connection', async ({ page
     await expect(ben.locator('.podium')).toHaveText(await ana.locator('.podium').textContent() ?? '');
     expect(podium).toContain('Winners');
   });
+  await server.close();
+});
+
+test('someone with the code for watching sees every score and can change nothing', async ({ page: ana, browser }) => {
+  const server = await serve(4799);
+  await drawAndGoLive(ana, server.url);
+  await tab(ana, 'Setup');
+  await ana.getByText('Live scores', { exact: true }).click();
+  const watch = await ana.locator('.code').nth(1).textContent();
+  expect(watch).toMatch(/^.{4}-.{4}$/);
+  await tab(ana, 'Matches');
+  const first = await ana.locator('[data-match]').first().getAttribute('data-match');
+
+  const fan = await newPhone(browser);
+  await fan.goto(`${server.url}#/join/${watch}`);
+  await expect(status(fan)).toHaveText('Live');
+  await expect(fan.getByRole('button', { name: 'More' })).toHaveCount(0);
+  await expect(fan.getByText('Start', { exact: true })).toHaveCount(0);
+
+  await ana.locator(`[data-match="${first}"]`).click();
+  for (const side of ['a', 'b', 'a']) await ana.locator(`[data-side=${side}]`).click();
+  await fan.locator(`[data-match="${first}"]`).click();
+  await expect(scores(fan)).toHaveText(['2', '1'], { timeout: 20_000 });
+  await expect(fan.getByText('Watching only')).toBeVisible();
+  for (const side of ['a', 'b']) await expect(fan.locator(`[data-side=${side}]`)).toBeDisabled();
+  for (const name of ['Undo', 'Swap sides', 'Match options', 'Take over']) await expect(fan.getByRole('button', { name })).toHaveCount(0);
+  await fan.getByRole('button', { name: 'Back to matches' }).click();
+
+  await tab(fan, 'Setup');
+  await expect(fan.locator('input')).toHaveCount(1);
+  await fan.reload();
+  await expect(fan.getByRole('heading', { name: 'Watching only' })).toBeVisible();
+
+  // A phone that keeps score stays one when it opens the link for watching.
+  await ana.goto(`${server.url}#/join/${watch}`);
+  await expect(status(ana)).toHaveText('Live');
+  await expect(dialog(ana)).toHaveCount(0);
+  await expect(ana.getByRole('button', { name: 'More' })).toBeVisible();
+
+  // With the other code, the one who watched can keep score.
+  const code = await ana.evaluate(() => JSON.parse(localStorage['badminton-tournament']).live.code);
+  await fan.getByRole('button', { name: 'Join to keep score' }).click();
+  await dialog(fan).getByLabel('Link or code').fill(code);
+  await dialog(fan).getByRole('button', { name: 'Join' }).click();
+  await expect(fan.getByRole('button', { name: 'More' })).toBeVisible();
+  await expect(points(fan, first!)).toHaveText(['2', '1']);
   await server.close();
 });
 

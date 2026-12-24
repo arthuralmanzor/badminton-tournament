@@ -2,7 +2,8 @@ import type { ComponentChildren } from 'preact';
 import { useId, useState } from 'preact/hooks';
 import { LIMITS } from '../core/config';
 import { groupSizes } from '../core/draw';
-import { showCode } from '../core/live';
+import { showCode } from '../core/codes';
+import { onlyWatches } from '../core/live';
 import { fewestSlots, timetable } from '../core/schedule';
 import { formatTime, fromTimeInput, toTimeInput } from '../core/time';
 import {
@@ -261,6 +262,40 @@ const LIVE_TEXT = {
   outdated: 'Another phone uses a newer version of the app. Close the app and open it again to update it.',
 };
 
+function Invite({ title, code }: { title: string; code: string }) {
+  return (
+    <div class="invite">
+      <p>
+        {title}
+        <span class="code">{showCode(code)}</span>
+      </p>
+      <button type="button" class="icon-button" aria-label={`Share the link: ${title.toLowerCase()}`} onClick={() => shareLink(code, `Badminton: ${title.toLowerCase()}`)}>
+        <Icon name="share" />
+      </button>
+    </div>
+  );
+}
+
+const WATCH_TEXT = {
+  ...LIVE_TEXT,
+  live: 'The scores show up here as they happen. This phone can\'t change them.',
+  offline: 'No connection right now. The scores catch up once there is one.',
+};
+
+/** All of Setup on a phone that only watches. */
+function Watching({ code }: { code: string }) {
+  const connection = useConnection();
+  return (
+    <section class="empty">
+      <h2>Watching only</h2>
+      <p>{WATCH_TEXT[connection]}</p>
+      <button type="button" class="button primary" onClick={() => shareLink(code, 'Badminton: only watch')}>Share the link</button>
+      <button type="button" class="button plain" onClick={askToJoin}>Join to keep score</button>
+      <button type="button" class="button plain" onClick={leaveLive}>Stop watching</button>
+    </section>
+  );
+}
+
 function LiveRow() {
   const { live } = useAppState();
   const connection = useConnection();
@@ -279,9 +314,9 @@ function LiveRow() {
       <p class="note">{LIVE_TEXT[connection]}</p>
       {working && live.rev > 0 && (
         <>
-          <p class="code">{showCode(live.code)}</p>
-          <button type="button" class="button primary" onClick={() => shareLink(live.code)}>Share the link</button>
-          <p class="note">Anyone with the link or the code can change scores, so send it only to the people who keep score.</p>
+          <Invite title="Keep score" code={live.code} />
+          {live.watch && <Invite title="Only watch" code={live.watch} />}
+          <p class="note">Send the first link only to the people who keep score.{live.watch && ' The second one is for everyone else.'}</p>
         </>
       )}
       <button type="button" class="button" onClick={leaveLive}>Leave live scores</button>
@@ -301,6 +336,14 @@ export function Setup({ t }: { t: Tournament }) {
   const plan = timetable(config, fewestSlots(groupSizes(config), config.courts));
   const offline = useOfflineStatus();
   const { live } = useAppState();
+  if (onlyWatches(live)) {
+    return (
+      <Page title="Setup">
+        <Watching code={live!.code} />
+        <p class="footnote">{OFFLINE_TEXT[offline]}</p>
+      </Page>
+    );
+  }
 
   return (
     <Page title="Setup">
@@ -331,7 +374,7 @@ export function Setup({ t }: { t: Tournament }) {
         {liveAvailable && (drawn || live) && <LiveRow />}
         {drawn && (
           <Row title="Files and backup">
-            <p class="note">Scores can also go from phone to phone as files, without a connection. Importing adds scores and never deletes one.</p>
+            <p class="note">Scores can also go from phone to phone as files, without a connection. That never deletes a score.</p>
             <button type="button" class="button" onClick={shareScores}>Share scores</button>
             <button type="button" class="button" onClick={pickFiles}>Import a file</button>
             <button type="button" class="button" onClick={exportBackup}>Export backup</button>

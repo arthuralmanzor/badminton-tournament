@@ -1,22 +1,22 @@
-import { useState } from 'preact/hooks';
+import { onlyWatches } from '../core/live';
 import { scoreOf, winnerOf } from '../core/scoring';
 import { formatDuration, formatTime } from '../core/time';
-import { allMatches, boardOf, dayPlan, pairName, statusOf, unfinished, type Busy, type Entrant, type Match } from '../core/tournament';
+import { allMatches, boardOf, dayPlan, pairName, statusOf, type Busy, type Entrant, type Match } from '../core/tournament';
 import type { Side, Tournament } from '../core/types';
-import { shareScores } from './files';
-import { FinalScore } from './FinalScore';
 import { Icon } from './Icon';
 import { pickFiles } from './importFiles';
 import { askToJoin, liveAvailable } from './live';
+import { manualWays, syncNearby } from './nearby';
 import { Page } from './Page';
 import { go, openMatch } from './route';
+import { useAppState } from './store';
 
 const SIDES = ['a', 'b'] as const;
 
 const entrantName = (t: Tournament, entrant: Entrant) => (entrant.pair ? pairName(t, entrant.pair) : entrant.place);
 
 /** The match a court is on now. The only filled cards in the app, because they are what gets tapped. */
-function CourtCard({ t, match, busy }: { t: Tournament; match: Match; busy: Busy | null }) {
+function CourtCard({ t, match, busy, canStart }: { t: Tournament; match: Match; busy: Busy | null; canStart: boolean }) {
   const live = statusOf(t, match) === 'live';
   const score = scoreOf(t.plays[match.id]);
   return (
@@ -32,7 +32,7 @@ function CourtCard({ t, match, busy }: { t: Tournament; match: Match; busy: Busy
             {live && <span class="points">{score[side]}</span>}
           </span>
         ))}
-        {!live && <span class="start">Start</span>}
+        {!live && canStart && <span class="start">Start</span>}
       </span>
       {busy && <span class="busy">{pairName(t, busy.pair)} play on court {busy.court} first.</span>}
     </button>
@@ -85,8 +85,18 @@ function Schedule({ t, matches }: { t: Tournament; matches: Match[] }) {
 }
 
 export function Matches({ t }: { t: Tournament }) {
-  const [adding, setAdding] = useState(false);
+  const watching = onlyWatches(useAppState().live);
   const plan = dayPlan(t);
+  if (!plan && watching) {
+    return (
+      <Page title="Matches">
+        <div class="empty">
+          <h2>No draw yet</h2>
+          <p>The matches show up here once the draw is made.</p>
+        </div>
+      </Page>
+    );
+  }
   if (!plan) {
     return (
       <Page title="Matches">
@@ -102,17 +112,12 @@ export function Matches({ t }: { t: Tournament }) {
   }
 
   const { now, later, done } = boardOf(t);
-  const open = unfinished(t);
   const total = allMatches(t).length;
 
   return (
     <Page
       title="Matches"
-      menu={[
-        { label: 'Add a finished match', icon: 'plus', disabled: open.length === 0, run: () => setAdding(true) },
-        { label: 'Share scores', icon: 'share', run: shareScores },
-        { label: 'Import scores', icon: 'import', run: pickFiles },
-      ]}
+      menu={watching ? undefined : [{ label: 'Sync with a nearby phone', icon: 'sync', run: syncNearby }, ...manualWays(t)]}
     >
       <div class="progress">
         <progress max={total} value={done.length} aria-label="Matches played" />
@@ -127,7 +132,7 @@ export function Matches({ t }: { t: Tournament }) {
           <h2 class="section-title">On court</h2>
           <div class="court-cards">
             {now.map(({ match, busy }) => (
-              <CourtCard key={match.id} t={t} match={match} busy={busy} />
+              <CourtCard key={match.id} t={t} match={match} busy={busy} canStart={!watching} />
             ))}
           </div>
         </section>
@@ -157,8 +162,6 @@ export function Matches({ t }: { t: Tournament }) {
           <Schedule t={t} matches={done} />
         </details>
       )}
-
-      {adding && <FinalScore t={t} matches={open} pick onDone={() => setAdding(false)} />}
     </Page>
   );
 }

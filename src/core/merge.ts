@@ -44,7 +44,7 @@ function mergedConfig(mine: Tournament, theirs: Tournament): Result<Config> {
     if (!pointsLocked(theirs, which) || describe(here) === describe(there)) continue;
     if (pointsLocked(mine, which)) {
       const stage = which === 'group' ? 'Group' : 'Knockout';
-      return fail(`${stage} matches are played ${describe(here)} on this phone, but ${describe(there)} in the file.`);
+      return fail(`${stage} matches are played ${describe(here)} on this phone, but ${describe(there)} on the other one.`);
     }
     config[which] = { ...here, target: there.target, changeEndsAt: there.changeEndsAt };
   }
@@ -53,7 +53,7 @@ function mergedConfig(mine: Tournament, theirs: Tournament): Result<Config> {
 
 /** Adds the other phone's scores to this one. A score is never removed, only filled in or chosen. */
 export function mergeScores(mine: Tournament, theirs: Tournament, choices: Record<string, Choice> = {}): Result<Merge> {
-  if (!sameDraw(mine, theirs)) return fail('The file comes from a different draw.');
+  if (!sameDraw(mine, theirs)) return fail('They come from a different draw.');
   const config = mergedConfig(mine, theirs);
   if (!config.ok) return config;
 

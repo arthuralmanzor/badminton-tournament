@@ -64,13 +64,13 @@ test('two phones score one tournament offline and put it together', async ({ pag
   const bensFile = await exportFile(ben);
   await importScores(ana, bensFile);
   await expect(dialog(ana)).toContainText('Which score is right?');
-  await expect(dialog(ana).getByRole('button', { name: 'Import scores' })).toBeDisabled();
+  await expect(dialog(ana).getByRole('button', { name: 'Add scores' })).toBeDisabled();
   await dialog(ana).getByRole('button', { name: 'Cancel' }).click();
   await expect(ana.getByText('6 of 16 played')).toBeVisible();
 
   await importScores(ana, bensFile);
   await dialog(ana).getByText('The file: 19–21').click();
-  await dialog(ana).getByRole('button', { name: 'Import scores' }).click();
+  await dialog(ana).getByRole('button', { name: 'Add scores' }).click();
   await expectImported(ana, 'Took 7 scores from the file. 12 of 16 matches now have a score.');
   await expect(ana.locator(`[data-match="${ids[0]}"] .points`)).toHaveText(['19', '21']);
 

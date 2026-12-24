@@ -15,7 +15,8 @@
     "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "qr": "^0.7.2"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

@@ -1,5 +1,5 @@
 import { makeBackup, readBackup } from '../core/backup';
-import { readLive, type Live } from '../core/live';
+import { onlyWatches, readLive, type Live } from '../core/live';
 import { newTournament } from '../core/tournament';
 import type { Tournament } from '../core/types';
 import { useUpdates } from './useUpdates';
@@ -59,6 +59,7 @@ export const commit = (tournament: Tournament, live: Live | null) =>
 
 /** Applies a change to the latest state, so two quick taps can't overwrite each other, and saves it. */
 export function update(change: (tournament: Tournament) => Tournament) {
+  if (onlyWatches(state.live)) return;
   const tournament = change(state.tournament);
   if (tournament !== state.tournament) commit(tournament, state.live);
 }

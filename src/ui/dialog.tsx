@@ -93,9 +93,10 @@ export interface Action {
   run: () => void;
 }
 
-export const openMenu = (label: string, actions: Action[]) =>
+export const openMenu = (label: string, actions: Action[], titled = false) =>
   openDialog<void>((done) => (
     <Modal label={label} sheet onCancel={done}>
+      {titled && <h2>{label}</h2>}
       <ul class="menu">
         {actions.map((action) => (
           <li key={action.label}>

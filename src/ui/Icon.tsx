@@ -11,6 +11,7 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
   share: 'M12 15V4M8 8l4-4 4 4M5 13v7h14v-7',
   import: 'M12 4v11M8 11l4 4 4-4M5 13v7h14v-7',
+  sync: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3M20 14v.01M20 18v2h-2M14 20h.01',
   matches: 'M4 6h10M4 12h16M4 18h13',
   standings: 'M5 20v-7M12 20V5M19 20v-10',
   setup: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',

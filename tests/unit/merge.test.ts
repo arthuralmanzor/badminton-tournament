@@ -65,7 +65,7 @@ describe('adding scores from another phone', () => {
   test('refuses a file from another draw, even with the same pairs in the same groups', () => {
     const other = drawn({ seed: 2 });
     expect(other.draw!.groups).toEqual(START.draw!.groups);
-    expect(errorOf(mergeScores(START, score(other, [FIRST])))).toBe('The file comes from a different draw.');
+    expect(errorOf(mergeScores(START, score(other, [FIRST])))).toBe('They come from a different draw.');
     expect(errorOf(mergeScores({ ...START, draw: null }, START))).not.toBeNull();
   });
 });
@@ -144,7 +144,7 @@ describe('different points on each phone', () => {
 
   test('refuses when both phones have scores', () => {
     expect(errorOf(mergeScores(score(START, [SECOND]), score(short, [FIRST])))).toBe(
-      'Group matches are played to 21 with ends changed at 11 on this phone, but to 15 with ends changed at 8 in the file.',
+      'Group matches are played to 21 with ends changed at 11 on this phone, but to 15 with ends changed at 8 on the other one.',
     );
   });
 

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 
 export type View = 'matches' | 'standings' | 'setup';
-export type Route = { view: View } | { view: 'score'; match: string } | { view: 'join'; code: string };
+export type Route = { view: View } | { view: 'score'; match: string } | { view: 'join' | 'sync'; code: string };
 
 function read(): Route | null {
   const [, view, match] = location.hash.split('/');
   if (view === 'score' && match) return { view, match };
-  if (view === 'join' && match) return { view, code: match };
+  if ((view === 'join' || view === 'sync') && match) return { view, code: match };
   if (view === 'matches' || view === 'standings' || view === 'setup') return { view };
   return null;
 }

@@ -1,16 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { makeBackup, readBackup } from '../../src/core/backup';
+import { makeCode, readCode, showCode } from '../../src/core/codes';
 import {
   changedItems,
   combine,
-  makeCode,
-  readCode,
+  onlyWatches,
   readLive,
   readShared,
   scoredElsewhere,
   SETUP,
   share,
-  showCode,
   writeShared,
   type Live,
   type Shared,
@@ -64,7 +63,7 @@ describe('what a phone has to send', () => {
   });
 
   test('a new draw forgets who scored the old one', () => {
-    const live = { code: '', me: 'me', rev: 3, base: win(START, FIRST, 'a'), by: { [FIRST]: 'other' } };
+    const live = { code: '', watch: null, me: 'me', rev: 3, base: win(START, FIRST, 'a'), by: { [FIRST]: 'other' } };
     expect(share(live, tap(live.base, SECOND, 'a')).by).toEqual({ [FIRST]: 'other', [SECOND]: 'me' });
     expect(share(live, drawPairs(live.base, seededRandom(9))).by).toEqual({ [SETUP]: 'me' });
   });
@@ -202,16 +201,19 @@ describe('later stages', () => {
 });
 
 describe('what a phone keeps between visits', () => {
-  const live: Live = { code: 'ABCDEFGH0123', me: 'me', rev: 4, base: win(START, FIRST, 'a'), by: { [FIRST]: 'other' } };
+  const live: Live = { code: 'ABCDEFGH0123', watch: 'ABCD0123', me: 'me', rev: 4, base: win(START, FIRST, 'a'), by: { [FIRST]: 'other' } };
   const saved = (extra: object) => makeBackup(START, new Date(), extra);
 
   test('comes back the same, and is never part of a normal backup', () => {
     expect(readLive(saved({ live }))).toEqual(live);
     expect(readLive(saved({}))).toBeNull();
+    // As it was saved before there were codes for watching.
+    const { watch: _, ...older } = live;
+    expect(readLive(saved({ live: older }))).toEqual({ ...live, watch: null });
   });
 
   test('starts over from the shared copy when it is damaged, instead of sending something wrong', () => {
-    const again = { code: live.code, me: 'me', rev: 0, base: null, by: {} };
+    const again = { code: live.code, watch: live.watch, me: 'me', rev: 0, base: null, by: {} };
     for (const damage of [{ base: { ...START, plays: { nonsense: {} } } }, { base: null }, { rev: 'x' }]) {
       expect(readLive(saved({ live: { ...live, ...damage } }))).toEqual(again);
     }
@@ -220,11 +222,18 @@ describe('what a phone keeps between visits', () => {
 
 test('only a score last changed on another phone counts as scored elsewhere', () => {
   const t = tap(START, FIRST, 'a');
-  const live: Live = { code: '', me: 'me', rev: 1, base: t, by: { [FIRST]: 'other' } };
+  const live: Live = { code: '', watch: null, me: 'me', rev: 1, base: t, by: { [FIRST]: 'other' } };
   expect(scoredElsewhere(live, t, FIRST)).toBe(true);
   expect(scoredElsewhere(live, tap(t, FIRST, 'b'), FIRST)).toBe(false);
   expect(scoredElsewhere({ ...live, by: { [FIRST]: 'me' } }, t, FIRST)).toBe(false);
   expect(scoredElsewhere(live, START, FIRST)).toBe(false);
+});
+
+test('a phone only watches when it joined with the shorter code', () => {
+  const live: Live = { code: '7KQ2M4XD', watch: null, me: 'me', rev: 1, base: START, by: {} };
+  expect(onlyWatches(live)).toBe(true);
+  expect(onlyWatches({ ...live, code: 'ABCDEFGH0123' })).toBe(false);
+  expect(onlyWatches(null)).toBe(false);
 });
 
 describe('codes', () => {
@@ -233,11 +242,12 @@ describe('codes', () => {
   test('are read from a link and as typed', () => {
     expect(readCode(`https://example.com/app/#/join/${code}`)).toBe(code);
     expect(readCode(` ${showCode(code).toLowerCase()} `)).toBe(code);
-    expect(readCode('ohil-0000-0000')).toBe('0H1100000000'.slice(0, 12));
+    expect(readCode('ohil-0000-0000')).toBe('0H1100000000');
+    expect(readCode('https://example.com/app/#/join/7kq2-m4xd')).toBe('7KQ2M4XD');
   });
 
   test('anything else is refused', () => {
-    for (const text of ['', 'ABCD', `${code}A`, 'https://example.com/', 'UUUU-UUUU-UUUU']) expect(readCode(text)).toBeNull();
+    for (const text of ['', 'ABCD', '7KQ2-M4XD-9', `${code}A`, 'https://example.com/', 'UUUU-UUUU-UUUU']) expect(readCode(text)).toBeNull();
   });
 });
 

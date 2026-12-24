@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import { changedItems, combine, makeCode, readCode, readShared, share, writeShared, type Live } from '../core/live';
+import { makeCode, readCode, SCORE_LENGTH, WATCH_LENGTH } from '../core/codes';
+import { changedItems, combine, onlyWatches, readShared, share, writeShared, type Live } from '../core/live';
 import { sameDraw, type Choice } from '../core/merge';
 import { newTournament, scoredCount } from '../core/tournament';
 import { ConflictForm } from './ConflictForm';
@@ -15,6 +16,8 @@ const SERVER: string = location.hostname === 'localhost' ? 'http://localhost:878
 export const liveAvailable = SERVER !== '';
 
 const EVERY = 4_000;
+// Many more people watch than keep score, and the backend's free plan has a limit per day.
+const EVERY_WATCHING = 10_000;
 const PATIENCE = 8_000;
 
 export type Connection =
@@ -50,6 +53,8 @@ interface Answer {
   saved: boolean;
   /** Only there when the phone's version isn't the latest. */
   doc?: string;
+  /** The code for watching, for phones that keep score. */
+  watch?: string;
 }
 
 /** Null when there's no tournament with this code. Fails when the backend can't be reached. */
@@ -70,6 +75,10 @@ async function call(code: string, rev: number, doc?: string): Promise<Answer | n
 async function takeIn(rev: number, doc: string) {
   const shared = readShared(doc);
   if (!shared.ok) return setConnection('outdated');
+  if (onlyWatches(currentLive())) {
+    commit(shared.value.tournament, { ...currentLive()!, rev, base: shared.value.tournament, by: shared.value.by });
+    return setConnection('live');
+  }
   let choices: Record<string, Choice> = {};
   for (;;) {
     // Read again every time, because a point can be scored while a question is open.
@@ -112,8 +121,9 @@ async function exchange(): Promise<boolean> {
     setConnection('gone');
     return false;
   }
+  if (answer.watch && answer.watch !== live.watch) commit(current(), { ...currentLive()!, watch: answer.watch });
   if (shared && answer.saved) {
-    commit(current(), { ...live, rev: answer.rev, base: sent, by: shared.by });
+    commit(current(), { ...currentLive()!, rev: answer.rev, base: sent, by: shared.by });
     setConnection('live');
   } else if (answer.doc !== undefined) {
     await takeIn(answer.rev, answer.doc);
@@ -139,19 +149,21 @@ async function sync() {
     setConnection('offline');
   }
   running = false;
-  if (currentLive() && !stopped() && document.visibilityState === 'visible') timer = setTimeout(sync, EVERY);
+  if (currentLive() && !stopped() && document.visibilityState === 'visible') {
+    timer = setTimeout(sync, onlyWatches(currentLive()) ? EVERY_WATCHING : EVERY);
+  }
 }
 
-function start(live: Live) {
+function start(live: Pick<Live, 'code' | 'rev' | 'base'>, tournament = current()) {
   connection = 'connecting';
-  commit(current(), live);
+  commit(tournament, { ...live, watch: null, me: random(SCORE_LENGTH), by: {} });
   void sync();
 }
 
 const random = (length: number) => makeCode(crypto.getRandomValues(new Uint8Array(length)));
 
 /** Shares this phone's tournament under a new code. Without a connection it goes out later. */
-export const goLive = () => start({ code: random(12), me: random(12), rev: 0, base: newTournament(), by: {} });
+export const goLive = () => start({ code: random(SCORE_LENGTH), rev: 0, base: newTournament() });
 
 /** Stops on this phone only. The scores stay here, and the others go on. */
 export const leaveLive = () => commit(current(), null);
@@ -159,8 +171,10 @@ export const leaveLive = () => commit(current(), null);
 export async function joinLive(text: string): Promise<void> {
   if (!liveAvailable) return;
   const code = readCode(text);
-  if (!code) return void (await tell("That code isn't complete", 'A code has 12 letters and numbers, like 7KQ2-M4XD-9TBA.'));
-  if (currentLive()?.code === code) return go('matches');
+  if (!code) return void (await tell("That code isn't complete", 'A code has 12 letters and numbers, like 7KQ2-M4XD-9TBA. A code for watching has 8.'));
+  const before = currentLive();
+  // A phone that keeps score already sees everything the code for watching shows.
+  if (before?.code === code || before?.watch === code) return go('matches');
   let answer: Answer | null;
   try {
     answer = await call(code, 0);
@@ -172,17 +186,24 @@ export async function joinLive(text: string): Promise<void> {
   if (!shared.ok) return void (await tell("This tournament can't be opened", `${shared.error} Close the app and open it again to update it.`));
 
   const here = current();
-  if (here.draw && !sameDraw(here, shared.value.tournament)) {
+  const watch = code.length === WATCH_LENGTH;
+  const theirs = shared.value.tournament;
+  // What a phone only watched isn't its own, so there's nothing to lose.
+  const own = !onlyWatches(before);
+  if (own && here.draw && (watch || !sameDraw(here, theirs))) {
     const count = scoredCount(here);
     const yes = await ask({
-      title: 'Join this tournament?',
-      body: `It replaces everything on this phone${count > 0 ? `, with ${count === 1 ? '1 score' : `${count} scores`}. Export a backup first if you may need them` : ''}.`,
-      confirm: 'Join',
+      title: watch ? 'Only watch from now on?' : 'Join this tournament?',
+      body: [
+        `It replaces everything on this phone${count > 0 ? `, with ${count === 1 ? '1 score' : `${count} scores`}. Export a backup first if you may need them` : ''}.`,
+        watch && "This phone then can't change scores.",
+      ].filter(Boolean).join(' '),
+      confirm: watch ? 'Watch' : 'Join',
       danger: count > 0,
     });
     if (!yes) return;
   }
-  start({ code, me: random(12), rev: 0, base: null, by: {} });
+  start({ code, rev: 0, base: null }, own && !watch ? current() : theirs);
   go('matches');
 }
 
@@ -221,12 +242,12 @@ function JoinForm({ onDone }: { onDone: (text: string | null) => void }) {
   );
 }
 
-export async function shareLink(code: string) {
+export async function shareLink(code: string, title: string) {
   const url = `${location.origin}${location.pathname}#/join/${code}`;
   try {
-    if (navigator.share) return await navigator.share({ title: 'Badminton scores', url });
+    if (navigator.share) return await navigator.share({ title, url });
     await navigator.clipboard.writeText(url);
-    await tell('Link copied', 'Send it to everyone who keeps score.');
+    await tell('Link copied', 'Paste it in a message to the people it is for.');
   } catch (error) {
     // AbortError means the share sheet was closed without picking anything.
     if ((error as Error).name !== 'AbortError') await tell('Send this link', url);

@@ -1,4 +1,5 @@
 import { makeBackup, readBackup } from './backup';
+import { WATCH_LENGTH } from './codes';
 import { continues, sameDraw, sameScore, type Choice, type Conflict } from './merge';
 import { hasScore, scoreOf } from './scoring';
 import { allMatches, lockedBy, matchName, scoredCount } from './tournament';
@@ -13,6 +14,8 @@ export interface Shared {
 /** How a phone that joined stands against the shared copy. */
 export interface Live {
   code: string;
+  /** The code that lets others watch. Null until the backend has told it, and on a phone that only watches. */
+  watch: string | null;
   /** This phone, as a random id. */
   me: string;
   /** The last version this phone has seen. */
@@ -64,9 +67,10 @@ export function readLive(saved: string): Live | null {
   const { live } = JSON.parse(saved) as { live?: Partial<Live> | null };
   if (typeof live?.code !== 'string' || typeof live.me !== 'string') return null;
   const { code, me, rev, by } = live;
+  const watch = typeof live.watch === 'string' ? live.watch : null;
   const base = live.base ? readBackup(makeBackup(live.base, new Date(0))) : null;
-  if (!base?.ok || !Number.isInteger(rev)) return { code, me, rev: 0, base: null, by: {} };
-  return { code, me, rev: rev!, base: base.value.tournament, by: phones(by) };
+  if (!base?.ok || !Number.isInteger(rev)) return { code, watch, me, rev: 0, base: null, by: {} };
+  return { code, watch, me, rev: rev!, base: base.value.tournament, by: phones(by) };
 }
 
 const isValid = (t: Tournament) => readBackup(makeBackup(t, new Date(0))).ok;
@@ -141,21 +145,5 @@ export function scoredElsewhere({ base, by, me }: Live, t: Tournament, id: strin
   return hasScore(t.plays[id]) && by[id] !== undefined && by[id] !== me && same(base?.plays[id], t.plays[id]);
 }
 
-// Without I, L, O and U, so a code read out loud or written down can't be mistaken.
-const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const CODE_LENGTH = 12;
-
-export const makeCode = (bytes: Uint8Array) => [...bytes.slice(0, CODE_LENGTH)].map((byte) => LETTERS[byte % 32]).join('');
-
-export const showCode = (code: string) => code.match(/.{4}/g)!.join('-');
-
-/** Reads a code out of a link, or as someone typed it. */
-export function readCode(text: string): string | null {
-  const code = text
-    .replace(/^.*#\/join\//s, '')
-    .toUpperCase()
-    .replace(/[\s-]/g, '')
-    .replace(/O/g, '0')
-    .replace(/[IL]/g, '1');
-  return code.length === CODE_LENGTH && [...code].every((letter) => LETTERS.includes(letter)) ? code : null;
-}
+/** True for a phone that joined with the code for watching. It never changes anything. */
+export const onlyWatches = (live: Live | null) => live?.code.length === WATCH_LENGTH;

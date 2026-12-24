@@ -11,38 +11,44 @@ export const scores = (count: number) => (count === 1 ? '1 score' : `${count} sc
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 
-function summary({ tournament: t, taken, locked, otherPairs }: Merge): string {
+type Source = 'the file' | 'the other phone';
+
+function summary({ tournament: t, taken, locked, otherPairs }: Merge, from: Source): string {
   const names = (matches: Merge['taken']) => listFormat.format(matches.map((match) => matchName(t, match)));
   return [
-    taken.length > 0 ? `Took ${scores(taken.length)} from the file.` : 'This phone already had every score it could take from the file.',
+    taken.length > 0 ? `Took ${scores(taken.length)} from ${from}.` : `This phone already had every score it could take from ${from}.`,
     `${scoredCount(t)} of ${allMatches(t).length} matches now have a score.`,
     locked.length > 0 && `Kept this phone's score for ${names(locked)}, because later matches have started here.`,
     otherPairs.length > 0 && `Left out ${listFormat.format(otherPairs.map((match) => match.title))}, because other pairs played it there.`,
   ].filter(Boolean).join(' ');
 }
 
-async function addScores(theirs: Tournament) {
+/** Adds the scores from another copy of this draw, and says what came in. Null when nothing was changed. */
+export async function takeScores(theirs: Tournament, from: Source): Promise<string | null> {
   let choices: Record<string, Choice> = {};
   for (;;) {
     const merge = mergeScores(current(), theirs, choices);
-    if (!merge.ok) return tell("These scores can't be imported", `${merge.error} Nothing on this phone has changed.`);
+    if (!merge.ok) {
+      await tell("These scores can't be added", `${merge.error} Nothing on this phone has changed.`);
+      return null;
+    }
     const { conflicts, tournament } = merge.value;
     if (conflicts.length === 0) {
       update(() => tournament);
-      return tell('Scores imported', summary(merge.value));
+      return summary(merge.value, from);
     }
     // A choice can change who plays the semifinals, so later matches are compared again after it.
     const chosen = await openDialog<Record<string, Choice> | null>((done) => (
       <ConflictForm
         conflicts={conflicts}
-        other="The file"
-        note="Nothing is imported until you choose."
-        confirm="Import scores"
+        other={from === 'the file' ? 'The file' : 'The other phone'}
+        note="Nothing is added until you choose."
+        confirm="Add scores"
         onDone={done}
         onCancel={() => done(null)}
       />
     ));
-    if (!chosen) return;
+    if (!chosen) return null;
     choices = { ...choices, ...chosen };
   }
 }
@@ -72,7 +78,9 @@ async function replaceEverything({ savedAt, tournament }: Backup) {
 async function importFile(file: File) {
   const backup = readBackup(await file.text());
   if (!backup.ok) return void (await tell(`${file.name} can't be imported`, `${backup.error} Nothing on this phone has changed.`));
-  await (sameDraw(current(), backup.value.tournament) ? addScores(backup.value.tournament) : replaceEverything(backup.value));
+  if (!sameDraw(current(), backup.value.tournament)) return replaceEverything(backup.value);
+  const added = await takeScores(backup.value.tournament, 'the file');
+  if (added) await tell('Scores added', added);
 }
 
 let input: HTMLInputElement | null = null;

@@ -1,6 +1,6 @@
 # Badminton doubles tournament
 
-Runs a one-day doubles tournament from a phone: the draw, the schedule, live scoring, the standings and the knockouts. Several phones can score at once and see each other's scores live. It opens and works without a connection after the first visit, and every phone keeps its own copy of everything.
+Runs a one-day doubles tournament from a phone: the draw, the schedule, live scoring, the standings and the knockouts. Several phones can score at once and see each other's scores live, or sync by scanning each other without a connection. Players can watch along. It opens and works without a connection after the first visit, and every phone keeps its own copy of everything.
 
 ## Run it
 
@@ -10,7 +10,7 @@ Needs Node 22.19 or later.
 - `npm run dev` to work on it. The service worker is off here.
 - `npm run server` runs the backend for live scores on this computer, with its own SQLite file. The app uses it when opened on `localhost`.
 - `npm test` for the unit tests
-- `npx playwright install chromium`, once, then `npm run test:e2e`. It builds the app, starts a backend with an empty database, and plays whole tournaments. One is on a single phone offline, one shares files between two phones, and one is live while a phone loses its connection. Stop `npm run server` first.
+- `npx playwright install chromium`, once, then `npm run test:e2e`. It builds the app, starts a backend with an empty database, and plays whole tournaments. One is on a single phone offline, one shares files between two phones, and one is live while a phone loses its connection. Another scans a QR code with a video as the camera. Stop `npm run server` first.
 - `npm run build` writes the site to `dist`
 
 ## Put it online
@@ -25,7 +25,12 @@ Keep the same address once people use it. Scores belong to the address, so a new
 
 ## The backend for live scores
 
-It runs on Cloudflare, on the free plan, and is separate from the site. After a change in `server`, `npx wrangler deploy -c server/wrangler.jsonc` puts it online. It needs `npx wrangler login` once. Opened in a browser, its address shows `{"running":true}`.
+It runs on Cloudflare, on the free plan, and is separate from the site. It needs `npx wrangler login` once. After a change in `server`, put it online before the site, in this order:
+
+1. `npx wrangler d1 migrations apply badminton-live --remote -c server/wrangler.jsonc`
+2. `npx wrangler deploy -c server/wrangler.jsonc`
+
+Opened in a browser, its address shows `{"running":true}`.
 
 The app takes the address from `.env.production`. Without one, the app works the same and hides live scores.
 
@@ -35,7 +40,7 @@ To run it in another Cloudflare account:
 2. `npx wrangler d1 migrations apply badminton-live --remote -c server/wrangler.jsonc`
 3. `npx wrangler deploy -c server/wrangler.jsonc`, then put the address it prints in `.env.production` and publish the app again. A new address can take a few minutes to work.
 
-The backend keeps a tournament for 30 days after its last change, and takes 50 new ones a day.
+The backend keeps a tournament for 30 days after its last change, and takes 50 new ones a day. The free plan allows 100,000 requests a day, enough for about 60 people who watch for 3 hours.
 
 ## Scoring a match
 
@@ -48,29 +53,33 @@ Each court moves to its next match as soon as its own is finished. The times are
 
 ## Live scores
 
-1. One person makes the draw, then opens Live scores in Setup, taps Go live and shares the link.
-2. The others open the link. In an app on the iPhone home screen, tap Join live scores in Setup and paste the link or type the code. A link opens in Safari there, which keeps its own scores.
-3. Everyone scores their own matches. A change shows on the other phones within about 5 seconds.
+1. One person makes the draw, then opens Live scores in Setup and taps Go live. That gives two links.
+2. Share Keep score with the people who keep score, and Only watch with everyone else. They open the link. In an app on the iPhone home screen, tap Join live scores in Setup and paste the link or type the code. A link opens in Safari there, which keeps its own scores.
+3. Everyone scores their own matches. A change shows on the other phones within about 5 seconds, and within about 10 for people who only watch.
 
 Next to the title it says Live or Offline. Offline, a phone scores as usual and sends everything once it has a connection.
 
-One phone scores a match at a time. The others can watch it, or take over. When two phones without a connection scored the same match, the app asks which score is right.
+One phone scores a match at a time. The other phones that keep score can take over. When two phones without a connection scored the same match, the app asks which score is right.
 
-Anyone with the link or the code can change scores, so only send it to the people who keep score.
+Anyone with the first link or its code can change scores. The second link can't change anything, because the backend refuses it.
 
-## Scoring on several phones without a connection
+## Syncing without a connection
 
-1. One person makes the draw, then opens the menu at the top of Matches, taps Share scores and sends the file to the others.
-2. Everyone else opens the site, taps Import the tournament in Setup and picks that file. Nobody else makes a draw. A second draw has other groups, so its scores can't be added.
-3. Each person scores their own matches. No connection is needed.
-4. After the group matches, everyone sends their file to one phone, which imports them all. That phone then knows the semifinals and shares its file back.
-5. Do the same after the semifinals.
+Every phone needs the same draw first. One person makes it, and the others join live or import that phone's file. Nobody else makes a draw, because scores from another draw can't be added.
 
-Importing adds scores and never deletes one, and the same file can be imported twice. When two phones have a different score for a match, the app asks which one is right. Names and times stay as they are on the phone that imports.
+1. On the phone that has new scores, open the menu at the top of Matches and tap Sync with a nearby phone. It shows a QR code.
+2. On the other phone, open the same screen, tap Scan the other phone and point the camera at the code.
+3. Do it the other way round when the app says so. Then both have every score.
+
+A phone that can't scan has other ways, under Can't scan? on that screen and in the same menu:
+
+- Add a finished match, to type the result in.
+- Share scores and Import scores, to send a file, for example with AirDrop or Quick Share.
+- The phone's own camera app can read the code too. It opens the scores in the browser, so it helps only when the app is used there and not from the home screen.
+
+Syncing and importing add scores and never delete one, and doing it twice is fine. When two phones have a different score for a match, the app asks which one is right. Names and times stay as they are on the phone that takes the scores in.
 
 A match is recognised by its draw and its two pairs. The court isn't part of that, because a match can move to another court.
-
-If a phone breaks or a file is lost, use Add a finished match in the same menu and type the result.
 
 ## Before the day
 
@@ -92,6 +101,7 @@ A new version comes in after the app has been closed for a moment and opened aga
 ## Where things are
 
 - `src/core` holds the tournament logic as pure functions, with no access to the page or storage.
-- `src/ui` holds the screens, saving, live scores, backup files and the wake lock.
+- `src/ui` holds the screens, saving, live scores, QR codes, backup files and the wake lock.
 - `server` holds the backend. It keeps one copy of each tournament and a version number, and `src/core/live.ts` combines what the phones changed.
+- `src/core/compact.ts` packs the scores for a QR code. A phone with an older app can't read a changed format, so raise its version with it.
 - `src/sw.js` is the service worker. The build fills in its file list, in `vite.config.ts`.

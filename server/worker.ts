@@ -1,6 +1,9 @@
+import { isCode, makeCode, SCORE_LENGTH, WATCH_LENGTH } from '../src/core/codes';
+
 /**
  * Keeps one shared copy of a tournament per code. It knows nothing about badminton: the phones
- * combine scores themselves, because they have to be able to do that without a connection.
+ * combine scores themselves, because they have to be able to do that without a connection. A
+ * tournament also has a shorter code, which can only read it.
  */
 
 interface Statement {
@@ -16,6 +19,7 @@ interface Env {
 interface Row {
   rev: number;
   doc: string;
+  watch: string;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -34,20 +38,23 @@ async function create(db: Env['DB'], code: string, doc: string, now: number): Pr
   await db.prepare('DELETE FROM tournaments WHERE updated < ?').bind(now - KEEP_DAYS * DAY).run();
   return db
     .prepare(
-      `INSERT INTO tournaments (code, rev, doc, created, updated)
-       SELECT ?1, 1, ?2, ?3, ?3 WHERE (SELECT count(*) FROM tournaments WHERE created > ?4) < ?5
-       ON CONFLICT DO NOTHING RETURNING rev, doc`,
+      `INSERT INTO tournaments (code, rev, doc, created, updated, watch)
+       SELECT ?1, 1, ?2, ?3, ?3, ?6 WHERE (SELECT count(*) FROM tournaments WHERE created > ?4) < ?5
+       ON CONFLICT DO NOTHING RETURNING rev, doc, watch`,
     )
-    .bind(code, doc, now, now - DAY, NEW_PER_DAY)
+    .bind(code, doc, now, now - DAY, NEW_PER_DAY, makeCode(crypto.getRandomValues(new Uint8Array(WATCH_LENGTH))))
     .first<Row>();
 }
 
 /** Saves only over the version the phone has seen, so a phone can't overwrite scores it doesn't know. */
 const replace = (db: Env['DB'], code: string, rev: number, doc: string, now: number) =>
   db
-    .prepare('UPDATE tournaments SET rev = rev + 1, doc = ?, updated = ? WHERE code = ? AND rev = ? RETURNING rev, doc')
+    .prepare('UPDATE tournaments SET rev = rev + 1, doc = ?, updated = ? WHERE code = ? AND rev = ? RETURNING rev, doc, watch')
     .bind(doc, now, code, rev)
     .first<Row>();
+
+const find = (db: Env['DB'], column: 'code' | 'watch', code: string) =>
+  db.prepare(`SELECT rev, doc, watch FROM tournaments WHERE ${column} = ?`).bind(code).first<Row>();
 
 export default {
   async fetch(request: Request, { DB }: Env): Promise<Response> {
@@ -64,18 +71,24 @@ export default {
     }
     const { code, rev, doc } = body ?? {};
     const valid =
-      typeof code === 'string' && /^[0-9A-Z]{12}$/.test(code) &&
+      typeof code === 'string' && (isCode(code, SCORE_LENGTH) || isCode(code, WATCH_LENGTH)) &&
       typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 &&
       (doc === undefined || typeof doc === 'string');
     if (!valid) return answer(400, { error: 'Not a valid request.' });
 
+    const watching = code.length === WATCH_LENGTH;
+    if (watching && doc !== undefined) return answer(403, { error: 'This code is only for watching.' });
+
     if (doc !== undefined) {
       const now = Date.now();
       const saved = await (rev === 0 ? create(DB, code, doc, now) : replace(DB, code, rev, doc, now));
-      if (saved) return answer(200, { rev: saved.rev, saved: true });
+      if (saved) return answer(200, { rev: saved.rev, saved: true, watch: saved.watch });
     }
-    const latest = await DB.prepare('SELECT rev, doc FROM tournaments WHERE code = ?').bind(code).first<Row>();
-    if (latest) return answer(200, latest.rev === rev ? { rev, saved: false } : { ...latest, saved: false });
+    const latest = await find(DB, watching ? 'watch' : 'code', code);
+    if (latest) {
+      const news = latest.rev === rev ? {} : { doc: latest.doc };
+      return answer(200, { rev: latest.rev, saved: false, ...news, ...(watching ? {} : { watch: latest.watch }) });
+    }
     return doc !== undefined && rev === 0
       ? answer(429, { error: 'Too many new tournaments today.' })
       : answer(404, { error: 'No tournament has this code.' });

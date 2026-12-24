@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 import { ImportInput } from './importFiles';
 import { joinLive } from './live';
 import { Matches } from './Matches';
+import { syncFromLink } from './nearby';
 import { useRoute, type View } from './route';
 import { Score } from './Score';
 import { Setup } from './Setup';
@@ -24,17 +25,17 @@ export function App() {
   const route = useRoute(t.draw ? 'matches' : 'setup');
   const scoring = route.view === 'score' ? allMatches(t).find((match) => match.id === route.match) : undefined;
   const open = scoring && statusOf(t, scoring) !== 'waiting' ? scoring : undefined;
-  const view = route.view === 'score' || route.view === 'join' ? 'matches' : route.view;
-  const joining = route.view === 'join' ? route.code : null;
+  const link = route.view === 'join' || route.view === 'sync' ? route : null;
+  const view = route.view === 'score' || link ? 'matches' : (route.view as View);
   const Current = VIEWS[view];
 
   useLayoutEffect(() => window.scrollTo(0, 0), [view, open?.id]);
   useEffect(() => {
-    if (!joining) return;
-    // Replaced first, so going back or reloading doesn't join again.
+    if (!link) return;
+    // Replaced first, so going back or reloading doesn't do it again.
     location.replace('#/matches');
-    void joinLive(joining);
-  }, [joining]);
+    void (link.view === 'join' ? joinLive : syncFromLink)(link.code);
+  }, [link?.code]);
 
   return (
     <>

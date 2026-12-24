@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'preact/hooks';
 import { makeBackup, readBackup } from '../core/backup';
 import { readLive, type Live } from '../core/live';
 import { newTournament } from '../core/tournament';
 import type { Tournament } from '../core/types';
+import { useUpdates } from './useUpdates';
 
 const KEY = 'badminton-tournament';
 
@@ -70,8 +70,7 @@ export const current = () => state.tournament;
 export const currentLive = () => state.live;
 
 export function useAppState(): AppState {
-  const [, refresh] = useState(0);
-  useEffect(() => subscribe(() => refresh((n) => n + 1)), []);
+  useUpdates(subscribe);
   return state;
 }
 

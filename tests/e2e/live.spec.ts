@@ -209,3 +209,41 @@ test('joining asks before it replaces scores, and leaving keeps them', async ({ 
   await expect(points(ana, first!)).toHaveText(['21', '10']);
   await server.close();
 });
+
+// Without a wait, the answer is there before the screen listens for changes.
+const answerAtOnce = (page: Page, answers: { status: number; body?: string }[]) =>
+  page.addInitScript((list) => {
+    window.fetch = async () => {
+      const { status, body } = list.length > 1 ? list.shift()! : list[0]!;
+      return new Response(body ?? null, { status });
+    };
+  }, answers);
+
+test('shows an answer that comes before the screen is ready', async ({ page: ana, browser }) => {
+  const server = await serve(4600);
+  const code = await drawAndGoLive(ana, server.url);
+  const first = await ana.locator('[data-match]').first().getAttribute('data-match');
+  await ana.goto('about:blank');
+
+  const ben = await newPhone(browser);
+  await ben.goto(`${server.url}#/join/${code}`);
+  await expect(status(ben)).toHaveText('Live');
+  await addFinished(ben, first!, 21, 10);
+  const ask = async () => {
+    const response = await ben.request.post('http://localhost:8787/', { data: JSON.stringify({ code: code.replaceAll('-', ''), rev: 0 }), headers: { 'Content-Type': 'text/plain' } });
+    return response.text();
+  };
+  await expect.poll(ask).toContain('21');
+  const newest = await ask();
+
+  // Only the first answer has the scores, so a later one can't put them on the screen.
+  await answerAtOnce(ana, [{ status: 200, body: newest }, { status: 200, body: JSON.stringify({ rev: JSON.parse(newest).rev, saved: false }) }]);
+  await ana.goto(server.url);
+  await expect(points(ana, first!)).toHaveText(['21', '10']);
+  await expect(status(ana)).toHaveText('Live');
+
+  await answerAtOnce(ben, [{ status: 404 }]);
+  await ben.reload();
+  await expect(status(ben)).toHaveText('Not live');
+  await server.close();
+});

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { changedItems, combine, makeCode, readCode, readShared, share, writeShared, type Live } from '../core/live';
 import { sameDraw, type Choice } from '../core/merge';
 import { newTournament, scoredCount } from '../core/tournament';
@@ -6,6 +6,7 @@ import { ConflictForm } from './ConflictForm';
 import { ask, Modal, openDialog, tell } from './dialog';
 import { go } from './route';
 import { commit, current, currentLive, subscribe } from './store';
+import { useUpdates } from './useUpdates';
 
 // On a computer that runs the app itself, the backend runs there too.
 const SERVER: string = location.hostname === 'localhost' ? 'http://localhost:8787' : (import.meta.env.VITE_LIVE_URL ?? '');
@@ -34,13 +35,13 @@ function setConnection(next: Connection) {
   listeners.forEach((listener) => listener());
 }
 
+function subscribeConnection(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 export function useConnection(): Connection {
-  const [, refresh] = useState(0);
-  useEffect(() => {
-    const listener = () => refresh((n) => n + 1);
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  }, []);
+  useUpdates(subscribeConnection);
   return connection;
 }
 

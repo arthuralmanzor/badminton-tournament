@@ -17,6 +17,19 @@ async function serve(port: number) {
 
 const newPhone = async (browser: Browser) => (await browser.newContext()).newPage();
 
+// An offline page can still get a request out while it reloads, so the backend is blocked as well.
+const BACKEND = 'http://localhost:8787/**';
+
+async function loseConnection(page: Page) {
+  await page.context().route(BACKEND, (route) => route.abort());
+  await page.context().setOffline(true);
+}
+
+async function reconnect(page: Page) {
+  await page.context().unroute(BACKEND);
+  await page.context().setOffline(false);
+}
+
 async function drawAndGoLive(page: Page, url: string): Promise<string> {
   await page.goto(url);
   await page.getByText('Ready to use without a connection.').waitFor();
@@ -73,14 +86,14 @@ test('two phones keep score live, also through a lost connection', async ({ page
   });
 
   await test.step('both go on while one has no connection, and it all comes together', async () => {
-    await ben.context().setOffline(true);
+    await loseConnection(ben);
     await addFinished(ben, ids[1]!, 21, 12);
     await expect(status(ben)).toHaveText('Offline');
     await ben.reload();
     await addFinished(ben, ids[2]!, 21, 14);
     await addFinished(ana, ids[3]!, 9, 21);
     await expect(ana.getByText('1 of 16 played')).toBeVisible();
-    await ben.context().setOffline(false);
+    await reconnect(ben);
     for (const page of [ana, ben]) {
       await expect(page.getByText('3 of 16 played')).toBeVisible();
       await expect(status(page)).toHaveText('Live');
@@ -88,13 +101,13 @@ test('two phones keep score live, also through a lost connection', async ({ page
   });
 
   await test.step('the same match scored on both phones asks once, and the answer goes to both', async () => {
-    await ben.context().setOffline(true);
+    await loseConnection(ben);
     await addFinished(ben, ids[4]!, 21, 15);
     await addFinished(ana, ids[4]!, 18, 21);
     // Lets Ana's score go out before Ben is back.
     await expect(status(ana)).toHaveText('Live');
     await ana.waitForTimeout(500);
-    await ben.context().setOffline(false);
+    await reconnect(ben);
     await expect(dialog(ben)).toContainText('Which score is right?');
     await dialog(ben).getByText('This phone: 21–15').click();
     await dialog(ben).getByRole('button', { name: 'Use this score' }).click();
@@ -214,11 +227,11 @@ test('joining asks before it replaces scores, and leaving keeps them', async ({ 
   await join('0000-0000-0000');
   await expect(dialog(cleo)).toContainText('No tournament has this code');
   await dismiss();
-  await cleo.context().setOffline(true);
+  await loseConnection(cleo);
   await join(code);
   await expect(dialog(cleo)).toContainText('Joining needs a connection.');
   await dismiss();
-  await cleo.context().setOffline(false);
+  await reconnect(cleo);
 
   await cleo.getByRole('button', { name: 'Make the draw' }).click();
   const own = await cleo.locator('[data-match]').first().getAttribute('data-match');

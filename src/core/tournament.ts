@@ -1,0 +1,295 @@
+import { checkedConfig, defaultConfig, LIMITS, withTarget } from './config';
+import { makeDraw } from './draw';
+import type { Random } from './random';
+import { scheduleGroups, timetable, type Timetable } from './schedule';
+import {
+  addPoint,
+  changeEnds,
+  hasScore,
+  NEW_PLAY,
+  scoreOf,
+  swapSides,
+  typeFinal,
+  undoPoint,
+  winnerOf,
+} from './scoring';
+import { rankGroup, type Table } from './standings';
+import { fail, ok, type Config, type Play, type Result, type Rules, type Side, type Stage, type Tournament } from './types';
+
+export interface Entrant {
+  /** Null until the earlier stage decides it. */
+  pair: string | null;
+  /** What to show while the pair isn't known: "1st Group A". */
+  place: string;
+}
+
+export interface Match {
+  id: string;
+  stage: Stage;
+  title: string;
+  court: number;
+  startsAt: number;
+  a: Entrant;
+  b: Entrant;
+  rules: Rules;
+}
+
+export interface GroupTable extends Table {
+  name: string;
+  played: number;
+  total: number;
+  complete: boolean;
+}
+
+export interface Podium {
+  first: string;
+  second: string;
+  third: string;
+  fourth: string;
+}
+
+export const newTournament = (): Tournament => ({ config: defaultConfig(), draw: null, plays: {} });
+
+export const groupName = (t: Tournament, index: number) =>
+  t.config.groupCount === 1 ? 'Group' : `Group ${'AB'[index]}`;
+
+export const pairName = (t: Tournament, id: string) =>
+  t.config.pairs.find((pair) => pair.id === id)?.name ?? id;
+
+/** "Ana & Ben v Chloe & Dan", or the places while the pairs aren't known. */
+export const matchName = (t: Tournament, { a, b }: Pick<Match, 'a' | 'b'>) =>
+  [a, b].map(({ pair, place }) => (pair ? pairName(t, pair) : place)).join(' v ');
+
+export const scoredCount = (t: Tournament) => Object.values(t.plays).filter(hasScore).length;
+
+/** Pairs that go through from each group. The knockouts always start with four. */
+export const advancing = (config: Config) => 4 / config.groupCount;
+
+export function dayPlan(t: Tournament): Timetable | null {
+  return t.draw && timetable(t.config, 1 + Math.max(...t.draw.matches.map((match) => match.slot)));
+}
+
+export function groupTables(t: Tournament): GroupTable[] {
+  if (!t.draw) return [];
+  const { groups, matches, lots } = t.draw;
+  return groups.map((pairs, index) => {
+    const own = matches.filter((match) => match.group === index);
+    const done = own.filter((match) => winnerOf(t.plays[match.id], t.config.group));
+    const results = done.map((match) => {
+      const score = scoreOf(t.plays[match.id]);
+      return { a: match.a, b: match.b, scoreA: score.a, scoreB: score.b };
+    });
+    return {
+      ...rankGroup(pairs, results, lots),
+      name: groupName(t, index),
+      played: done.length,
+      total: own.length,
+      complete: done.length === own.length,
+    };
+  });
+}
+
+const ORDINALS = ['1st', '2nd', '3rd', '4th'];
+
+function semiEntrants(t: Tournament): [Entrant, Entrant, Entrant, Entrant] {
+  const tables = groupTables(t);
+  const complete = tables.every((table) => table.complete);
+  const entrant = (group: number, rank: number): Entrant => ({
+    pair: complete ? tables[group]!.rows[rank]!.pair : null,
+    place: `${ORDINALS[rank]} ${groupName(t, group)}`,
+  });
+  return t.config.groupCount === 1
+    ? [entrant(0, 0), entrant(0, 3), entrant(0, 1), entrant(0, 2)]
+    : [entrant(0, 0), entrant(1, 1), entrant(1, 0), entrant(0, 1)];
+}
+
+/** Every match of the day in playing order, with the pairs known so far. */
+export function allMatches(t: Tournament): Match[] {
+  const plan = dayPlan(t);
+  if (!t.draw || !plan) return [];
+  const { group, knockout, startsAt } = t.config;
+  const groupMatches = t.draw.matches.map((match): Match => ({
+    id: match.id,
+    stage: 'group',
+    title: groupName(t, match.group),
+    court: match.court,
+    startsAt: startsAt + match.slot * group.minutes,
+    a: { pair: match.a, place: '' },
+    b: { pair: match.b, place: '' },
+    rules: group,
+  }));
+
+  const [a1, b1, a2, b2] = semiEntrants(t);
+  const semis: [Match, Match] = [
+    { id: 'sf1', stage: 'semi', title: 'Semifinal 1', ...plan.semis[0], a: a1, b: b1, rules: knockout },
+    { id: 'sf2', stage: 'semi', title: 'Semifinal 2', ...plan.semis[1], a: a2, b: b2, rules: knockout },
+  ];
+  const winners = semis.map((semi) => winnerOf(t.plays[semi.id], knockout));
+  const known = winners.every((winner) => winner !== null);
+  const from = (index: 0 | 1, won: boolean): Entrant => {
+    const side = winners[index] === 'a' ? (won ? 'a' : 'b') : won ? 'b' : 'a';
+    return {
+      pair: known ? semis[index][side].pair : null,
+      place: `${won ? 'Winner' : 'Loser'} semifinal ${index + 1}`,
+    };
+  };
+  const final: Match = { id: 'final', stage: 'final', title: 'Final', ...plan.final, a: from(0, true), b: from(1, true), rules: knockout };
+  const third: Match = { id: 'third', stage: 'final', title: '3rd place', ...plan.third, a: from(0, false), b: from(1, false), rules: knockout };
+  return [...groupMatches, ...semis, ...(third.startsAt < final.startsAt ? [third, final] : [final, third])];
+}
+
+export function podium(t: Tournament): Podium | null {
+  const matches = allMatches(t);
+  const outcome = (id: string) => {
+    const match = matches.find((m) => m.id === id);
+    const winner = match && winnerOf(t.plays[id], match.rules);
+    if (!match || !winner) return null;
+    return { winner: match[winner].pair!, loser: match[winner === 'a' ? 'b' : 'a'].pair! };
+  };
+  const final = outcome('final');
+  const third = outcome('third');
+  if (!final || !third) return null;
+  return { first: final.winner, second: final.loser, third: third.winner, fourth: third.loser };
+}
+
+export type MatchStatus = 'waiting' | 'ready' | 'live' | 'done';
+
+export function statusOf(t: Tournament, match: Match): MatchStatus {
+  if (!match.a.pair || !match.b.pair) return 'waiting';
+  const play = t.plays[match.id];
+  if (winnerOf(play, match.rules)) return 'done';
+  return hasScore(play) ? 'live' : 'ready';
+}
+
+/** Matches a final score can be typed in for: both pairs known, no result yet, and not locked. */
+export const unfinished = (t: Tournament) =>
+  allMatches(t).filter((match) => ['ready', 'live'].includes(statusOf(t, match)) && !lockedBy(t, match.stage));
+
+/** What locked a stage's scores, or null while they can still change. */
+export function lockedBy(t: Tournament, stage: Stage): 'semifinals' | 'finals' | null {
+  const started = (...ids: string[]) => ids.some((id) => hasScore(t.plays[id]));
+  if (stage !== 'final' && started('final', 'third')) return 'finals';
+  if (stage === 'group' && started('sf1', 'sf2')) return 'semifinals';
+  return null;
+}
+
+export type MatchAction =
+  | { type: 'point'; side: Side }
+  | { type: 'undo' }
+  | { type: 'change ends' }
+  | { type: 'swap' }
+  | { type: 'type final'; a: number; b: number }
+  | { type: 'clear' };
+
+function played(play: Play, action: MatchAction, rules: Rules): Play {
+  switch (action.type) {
+    case 'point':
+      return addPoint(play, action.side, rules);
+    case 'undo':
+      return undoPoint(play);
+    case 'change ends':
+      return changeEnds(play, rules);
+    case 'swap':
+      return swapSides(play);
+    case 'type final': {
+      const typed = typeFinal(action.a, action.b, rules);
+      return typed.ok ? typed.value : play;
+    }
+    case 'clear':
+      return NEW_PLAY;
+  }
+}
+
+/** Applies one scoring action. A match that is locked or still waiting for its pairs stays as it is. */
+export function playMatch(t: Tournament, id: string, action: MatchAction): Tournament {
+  const match = allMatches(t).find((m) => m.id === id);
+  if (!match || statusOf(t, match) === 'waiting' || lockedBy(t, match.stage)) return t;
+  const before = t.plays[id] ?? NEW_PLAY;
+  const after = played(before, action, match.rules);
+  if (after === before) return t;
+  const { [id]: _, ...others } = t.plays;
+  return { ...t, plays: hasScore(after) || after.swapped ? { ...others, [id]: after } : others };
+}
+
+export const drawPairs = (t: Tournament, random: Random): Tournament => ({
+  ...t,
+  draw: makeDraw(t.config, random),
+  plays: {},
+});
+
+export const removeDraw = (t: Tournament): Tournament => ({ ...t, draw: null, plays: {} });
+
+export const clearScores = (t: Tournament): Tournament => ({ ...t, plays: {} });
+
+function withConfig(t: Tournament, config: Config): Result<Tournament> {
+  const checked = checkedConfig(config);
+  return checked.ok ? ok({ ...t, config }) : checked;
+}
+
+const DRAWN = 'Remove the draw before changing this.';
+
+/** Settings that never touch the draw or a score, so they can change at any time. */
+export const changeTimes = (
+  t: Tournament,
+  times: Partial<Pick<Config, 'startsAt' | 'endsAt' | 'breakAfterGroups' | 'breakBeforeFinal'>>,
+) => withConfig(t, { ...t.config, ...times });
+
+/** A new number of courts keeps the groups and the scores, and plans the group matches again. */
+export function changeCourts(t: Tournament, courts: number): Result<Tournament> {
+  const changed = withConfig(t, { ...t.config, courts });
+  if (!changed.ok || !t.draw) return changed;
+  const matches = scheduleGroups(t.draw.groups, courts);
+  return ok({ ...changed.value, draw: { ...t.draw, matches } });
+}
+
+export const changeFormat = (t: Tournament, format: Partial<Pick<Config, 'groupCount' | 'drawMode'>>) =>
+  t.draw ? fail(DRAWN) : withConfig(t, { ...t.config, ...format });
+
+/** The points can't change under a score already given, or it could stop being a valid result. */
+export function pointsLocked(t: Tournament, rules: 'group' | 'knockout'): boolean {
+  const knockout = ['sf1', 'sf2', 'final', 'third'];
+  return Object.entries(t.plays).some(([id, play]) => hasScore(play) && knockout.includes(id) === (rules === 'knockout'));
+}
+
+export function changeRules(t: Tournament, which: 'group' | 'knockout', change: Partial<Rules>): Result<Tournament> {
+  const { target, ...rest } = change;
+  if ((target !== undefined || rest.changeEndsAt !== undefined) && pointsLocked(t, which)) {
+    return fail('Clear these scores before changing the points.');
+  }
+  const rules = target === undefined ? t.config[which] : withTarget(t.config[which], target);
+  return withConfig(t, { ...t.config, [which]: { ...rules, ...rest } });
+}
+
+export function renamePair(t: Tournament, id: string, name: string): Result<Tournament> {
+  const pairs = t.config.pairs.map((pair) => (pair.id === id ? { ...pair, name: name.trim() } : pair));
+  return withConfig(t, { ...t.config, pairs });
+}
+
+export function addPair(t: Tournament): Result<Tournament> {
+  if (t.draw) return fail(DRAWN);
+  const { pairs } = t.config;
+  const firstFree = (taken: (candidate: number) => boolean) => {
+    let n = 1;
+    while (taken(n)) n++;
+    return n;
+  };
+  const id = firstFree((n) => pairs.some((pair) => pair.id === `p${n}`));
+  const number = firstFree((n) => n <= pairs.length || pairs.some((pair) => pair.name.toLowerCase() === `pair ${n}`));
+  return withConfig(t, { ...t.config, pairs: [...pairs, { id: `p${id}`, name: `Pair ${number}` }] });
+}
+
+export function removePair(t: Tournament, id: string): Result<Tournament> {
+  if (t.draw) return fail(DRAWN);
+  return withConfig(t, { ...t.config, pairs: t.config.pairs.filter((pair) => pair.id !== id) });
+}
+
+export function movePairUp(t: Tournament, id: string): Result<Tournament> {
+  if (t.draw) return fail(DRAWN);
+  const pairs = [...t.config.pairs];
+  const index = pairs.findIndex((pair) => pair.id === id);
+  if (index > 0) [pairs[index - 1], pairs[index]] = [pairs[index]!, pairs[index - 1]!];
+  return withConfig(t, { ...t.config, pairs });
+}
+
+export const canAddPair = (t: Tournament) => t.config.pairs.length < LIMITS.pairs[1];
+export const canRemovePair = (t: Tournament) => t.config.pairs.length > LIMITS.pairs[0];

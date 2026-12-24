@@ -1,0 +1,72 @@
+export type Side = 'a' | 'b';
+export type Stage = 'group' | 'semi' | 'final';
+export type DrawMode = 'random' | 'seeded';
+
+export interface Pair {
+  id: string;
+  name: string;
+}
+
+export interface Rules {
+  target: number;
+  changeEndsAt: number;
+  minutes: number;
+}
+
+export interface Config {
+  /** In seed order. */
+  pairs: Pair[];
+  drawMode: DrawMode;
+  groupCount: number;
+  courts: number;
+  /** Minutes after midnight. */
+  startsAt: number;
+  endsAt: number;
+  group: Rules;
+  knockout: Rules;
+  breakAfterGroups: number;
+  breakBeforeFinal: number;
+}
+
+export interface GroupMatch {
+  id: string;
+  group: number;
+  a: string;
+  b: string;
+  /** Time slot, from 0. */
+  slot: number;
+  /** Court number, from 1. */
+  court: number;
+}
+
+export interface Draw {
+  /** Drawn at random, so phones can tell copies of one draw from another tournament. */
+  id: string;
+  groups: string[][];
+  matches: GroupMatch[];
+  /** Every pair in a random order, drawn once. The earlier pair wins a dead-level tie. */
+  lots: string[];
+}
+
+export interface Play {
+  /** One letter per rally, oldest first, for the side that won it. */
+  log: string;
+  /** How many rallies had been played when the pairs changed ends. */
+  changedEndsAfter: number | null;
+  /** True when side b is on the first (top or left) half of the screen. */
+  swapped: boolean;
+  /** A final score typed in. It replaces the rally log. */
+  typed: [number, number] | null;
+}
+
+export interface Tournament {
+  config: Config;
+  draw: Draw | null;
+  /** Keyed by match id. A match with no score has no entry. */
+  plays: Record<string, Play>;
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
+export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
+export const fail = <T = never>(error: string): Result<T> => ({ ok: false, error });

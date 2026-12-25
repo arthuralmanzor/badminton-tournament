@@ -10,6 +10,7 @@ const dialog = (page: Page) => page.getByRole('dialog');
 const status = (page: Page) => page.locator('.live-status');
 const points = (page: Page, id: string) => page.locator(`[data-match="${id}"] .points`);
 const scores = (page: Page) => page.locator('.half-score');
+const played = (page: Page) => page.locator('.progress span').first();
 
 async function serve(port: number) {
   const server = await preview({ configFile: false, logLevel: 'silent', preview: { host: 'localhost', port } });
@@ -18,16 +19,22 @@ async function serve(port: number) {
 
 const newPhone = async (browser: Browser) => (await browser.newContext()).newPage();
 
-// An offline page can still get a request out while it reloads, so the backend is blocked as well.
-const BACKEND = 'http://localhost:8787/**';
+/** Runs in the page before the app does, so not even the first request of a reload gets out. */
+const cutOff = () => {
+  const send = window.fetch;
+  window.fetch = (...request) => (localStorage.getItem('no-connection') ? Promise.reject(new TypeError('Failed to fetch')) : send(...request));
+};
 
+// Playwright's own offline mode can let a request out while a page reloads.
 async function loseConnection(page: Page) {
-  await page.context().route(BACKEND, (route) => route.abort());
+  await page.addInitScript(cutOff);
+  await page.evaluate(cutOff);
+  await page.evaluate(() => localStorage.setItem('no-connection', 'yes'));
   await page.context().setOffline(true);
 }
 
 async function reconnect(page: Page) {
-  await page.context().unroute(BACKEND);
+  await page.evaluate(() => localStorage.removeItem('no-connection'));
   await page.context().setOffline(false);
 }
 
@@ -116,10 +123,10 @@ test('two phones keep score live, also through a lost connection', async ({ page
     await ben.reload();
     await addFinished(ben, ids[2]!, 21, 14);
     await addFinished(ana, ids[3]!, 9, 21);
-    await expect(ana.getByText('1 of 16 played')).toBeVisible();
+    await expect(played(ana)).toHaveText('1 of 16 played');
     await reconnect(ben);
     for (const page of [ana, ben]) {
-      await expect(page.getByText('3 of 16 played')).toBeVisible();
+      await expect(played(page)).toHaveText('3 of 16 played');
       await expect(status(page)).toHaveText('Live');
     }
   });
@@ -171,9 +178,9 @@ test('two phones keep score live, also through a lost connection', async ({ page
       (async () => { for (const id of forAna) await addFinished(ana, id, 21, 10); })(),
       (async () => { for (const id of forBen) await addFinished(ben, id, 21, 10); })(),
     ]);
-    for (const page of [ana, ben]) await expect(page.getByText('12 of 16 played')).toBeVisible();
+    for (const page of [ana, ben]) await expect(played(page)).toHaveText('12 of 16 played');
     await Promise.all([addFinished(ana, 'sf1', 31, 20), addFinished(ben, 'sf2', 25, 31)]);
-    for (const page of [ana, ben]) await expect(page.getByText('14 of 16 played')).toBeVisible();
+    for (const page of [ana, ben]) await expect(played(page)).toHaveText('14 of 16 played');
     await Promise.all([addFinished(ana, 'final', 31, 29), addFinished(ben, 'third', 12, 31)]);
     for (const page of [ana, ben]) await expect(page.getByRole('heading', { name: 'All matches played' })).toBeVisible();
     for (const page of [ana, ben]) await tab(page, 'Standings');
@@ -318,7 +325,7 @@ test('joining asks before it replaces scores, and leaving keeps them', async ({ 
   await dialog(cleo).getByRole('button', { name: 'Cancel' }).click();
   await cleo.goto(link);
   await enterPasscode(cleo);
-  for (const page of [ana, cleo]) await expect(page.getByText('3 of 16 played')).toBeVisible();
+  for (const page of [ana, cleo]) await expect(played(page)).toHaveText('3 of 16 played');
 
   // The backend forgot this tournament.
   await ana.evaluate(() => {

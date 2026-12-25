@@ -1,8 +1,14 @@
 export type Side = 'a' | 'b';
 export type Stage = 'group' | 'semi' | 'final';
 export type DrawMode = 'random' | 'seeded';
+export type Partners = 'fixed' | 'random';
 
 export interface Pair {
+  id: string;
+  name: string;
+}
+
+export interface Player {
   id: string;
   name: string;
 }
@@ -14,7 +20,10 @@ export interface Rules {
 }
 
 export interface Config {
-  /** In seed order. */
+  partners: Partners;
+  /** For random partners. In a draw the first two are the first pair, and so on. Empty until needed. */
+  players: Player[];
+  /** In seed order. With random partners, every draw makes new ones. */
   pairs: Pair[];
   drawMode: DrawMode;
   groupCount: number;

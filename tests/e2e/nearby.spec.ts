@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { chromium, devices, expect, test, type Page } from '@playwright/test';
 import decodeQR from 'qr/decode.js';
 import { preview } from 'vite';
-import { newTournament } from './server';
+import { groupMatches, newTournament } from './server';
 
 const SIZE = 720;
 const dialog = (page: Page) => page.getByRole('dialog');
@@ -74,8 +74,8 @@ test('two phones sync by scanning each other, with a manual way next to it', asy
   await ana.goto(url);
   await newTournament(ana);
   await ana.getByRole('button', { name: 'Make the draw' }).click();
+  const ids = await groupMatches(ana);
   const empty = await save(ana);
-  const ids = await ana.locator('[data-match]:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
   for (const id of ids.slice(0, 2)) {
     await fromMenu(ana, 'Add a finished match');
     await addFinished(ana, id, 21, 12);

@@ -12,7 +12,7 @@ export const Start = () => (
       </button>
       <button type="button" onClick={() => go('setup')}>
         <strong>New tournament</strong>
-        <span>Enter the pairs and make the draw.</span>
+        <span>Enter the players or pairs, and make the draw.</span>
       </button>
     </div>
     <OfflineNote />

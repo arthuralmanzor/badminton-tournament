@@ -1,4 +1,5 @@
 import { readBackup, type Backup } from '../core/backup';
+import { pairCount } from '../core/draw';
 import { mergeScores, sameDraw, type Choice, type Merge } from '../core/merge';
 import { allMatches, matchName, scoredCount } from '../core/tournament';
 import type { Tournament } from '../core/types';
@@ -62,7 +63,7 @@ async function replaceEverything({ savedAt, tournament }: Backup) {
   const yes = await ask({
     title: 'Open this tournament?',
     body: [
-      `The file from ${saved} has ${tournament.config.pairs.length} pairs and ${contents}.`,
+      `The file from ${saved} has ${pairCount(tournament.config)} pairs and ${contents}.`,
       here.draw && tournament.draw && "It comes from a different draw, so its scores can't be added to the ones here.",
       `Opening it replaces everything on this phone${count > 0 ? ` and clears ${scores(count)}. Export a backup first if you may need them` : ''}.`,
       currentLive() && 'This phone also leaves the live scores. The other phones go on without it.',

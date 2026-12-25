@@ -68,7 +68,7 @@ describe('a bad backup', () => {
   });
 
   test('refuses a newer version', () => {
-    expect(damaged(newTournament(), (f) => (f.version = 3))).toMatch('newer version');
+    expect(damaged(newTournament(), (f) => (f.version = 4))).toMatch('newer version');
   });
 
   test.each<[string, (file: any) => void]>([

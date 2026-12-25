@@ -1,6 +1,6 @@
 import { expect as baseExpect, test, type Browser, type Page } from '@playwright/test';
 import { preview } from 'vite';
-import { newTournament } from './server';
+import { groupMatches, newTournament } from './server';
 
 // A change can take one round of asking, which is 4 seconds.
 const expect = baseExpect.configure({ timeout: 12_000 });
@@ -85,9 +85,8 @@ test('two phones keep score live, also through a lost connection', async ({ page
   const ben = await newPhone(browser);
   const code = await drawAndGoLive(ana, server.url);
   await joinToScore(ben, `${server.url}#/join/${code}`);
-  await expect(ben.locator('[data-match]:not(:disabled)')).toHaveCount(12);
+  const ids = await groupMatches(ben);
   await expect(status(ben)).toHaveText('Live');
-  const ids = await ben.locator('[data-match]:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
 
   await test.step('a match shows live on the other phone, which can only watch', async () => {
     await ana.locator(`[data-match="${ids[0]}"]`).click();

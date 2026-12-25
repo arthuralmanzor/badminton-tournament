@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newTournament, openThenGoOffline } from './server';
+import { groupMatches, newTournament, openThenGoOffline } from './server';
 
 const half = (page: Page, pair: string) => page.getByRole('button', { name: `Point for ${pair},` });
 const sides = (page: Page) => page.locator('.half-name').allTextContents();
@@ -53,8 +53,7 @@ test('plays a full 8-pair tournament offline, with a reload midway', async ({ pa
     const [winner, loser] = x < y ? [x, y] : [y, x];
     return { id, winner: name(winner), loser: name(loser), loserScore: 5 + loser, target, changeEndsAt };
   };
-  const ids = await page.locator('[data-match]:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
-  expect(ids).toHaveLength(12);
+  const ids = await groupMatches(page);
 
   for (const [i, id] of ids.entries()) {
     const [x, y] = id.replaceAll('p', '').split('-').map(Number) as [number, number];

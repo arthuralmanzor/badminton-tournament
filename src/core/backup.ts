@@ -1,21 +1,27 @@
 import { configError } from './config';
+import { namePairs, pairCount } from './draw';
 import { scoreOf, finalScoreError, hasScore } from './scoring';
-import { advancing, allMatches, statusOf } from './tournament';
+import { advancing, allMatches, drawProblem, statusOf } from './tournament';
 import {
   fail,
   ok,
   type Config,
   type Draw,
   type GroupMatch,
+  type Pair,
   type Play,
+  type Player,
   type Result,
   type Rules,
   type Tournament,
 } from './types';
 
 const APP = 'badminton-tournament';
-// Version 1 had no draw id.
-const VERSION = 2;
+// Version 1 had no draw id. Version 3 can have random partners.
+const VERSION = 3;
+
+/** Without random partners, a phone with the older app can still read it. */
+const versionFor = ({ config }: Tournament) => (config.partners === 'random' ? VERSION : 2);
 
 export interface Backup {
   savedAt: string;
@@ -24,7 +30,7 @@ export interface Backup {
 
 /** Anything extra is left out again when the file is read as a backup. */
 export function makeBackup(tournament: Tournament, now: Date, extra: object = {}): string {
-  return JSON.stringify({ app: APP, version: VERSION, savedAt: now.toISOString(), tournament, ...extra }, null, 2);
+  return JSON.stringify({ app: APP, version: versionFor(tournament), savedAt: now.toISOString(), tournament, ...extra }, null, 2);
 }
 
 class Invalid extends Error {}
@@ -64,17 +70,23 @@ function readRules(value: unknown, what: string): Rules {
   };
 }
 
-function readConfig(value: unknown): Config {
-  const c = object(value, 'The setup');
-  const pairs = list(c.pairs, 'The list of pairs').map((entry) => {
-    const pair = object(entry, 'A pair');
-    const id = text(pair.id, 'A pair id');
-    check(/^p\d+$/.test(id), 'A pair id is damaged.');
-    return { id, name: text(pair.name, 'A pair name') };
+function readNames(value: unknown, what: 'pair' | 'player', idShape: RegExp): (Pair | Player)[] {
+  return list(value, `The list of ${what}s`).map((entry) => {
+    const { id, name } = object(entry, `A ${what}`);
+    check(idShape.test(text(id, `A ${what} id`)), `A ${what} id is damaged.`);
+    return { id: id as string, name: text(name, `A ${what} name`) };
   });
+}
+
+function readConfig(value: unknown, version: number): Config {
+  const c = object(value, 'The setup');
+  const partners = version < 3 ? 'fixed' : c.partners;
+  check(partners === 'fixed' || partners === 'random', 'The partner setting is missing or damaged.');
   check(c.drawMode === 'random' || c.drawMode === 'seeded', 'The draw setting is missing or damaged.');
   const config: Config = {
-    pairs,
+    partners,
+    players: readNames(c.players ?? [], 'player', /^n\d+$/),
+    pairs: readNames(c.pairs, 'pair', /^p\d+$/),
     drawMode: c.drawMode,
     groupCount: whole(c.groupCount, 'The number of groups'),
     courts: whole(c.courts, 'The number of courts'),
@@ -168,12 +180,14 @@ function readPlay(value: unknown, rules: Rules): Play {
 
 function readTournament(value: unknown, version: number): Tournament {
   const t = object(value, 'The tournament');
-  const config = readConfig(t.config);
+  const config = readConfig(t.config, version);
   const plays = object(t.plays, 'The list of scores');
   if (t.draw === null) {
     check(Object.keys(plays).length === 0, 'There are scores but no draw.');
     return { config, draw: null, plays: {} };
   }
+  const named = config.partners === 'fixed' || namePairs(config.pairs, config.players).every(({ name }, i) => name === config.pairs[i]!.name);
+  check(named && pairCount(config) === config.pairs.length && !drawProblem(config), "The pairs don't match the players.");
   const result: Tournament = { config, draw: readDraw(t.draw, config, version), plays: {} };
   // Group matches come first, so each stage is checked with the results it depends on in place.
   for (const { id, rules } of allMatches(result)) {

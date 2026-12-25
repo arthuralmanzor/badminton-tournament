@@ -42,6 +42,15 @@ To run it in another Cloudflare account:
 
 The backend keeps a tournament for 30 days after its last change, and takes 50 new ones a day. The free plan allows 100,000 requests a day, enough for about 60 people who watch for 3 hours.
 
+## Partners
+
+Setup asks for the partners first:
+
+- **Fixed:** enter the pairs that play together. The draw makes the groups.
+- **Random:** enter the players, 8 to 24 of them. The draw gives everyone a partner, then makes the groups. The pairs stay together for the whole tournament. Draw again draws the partners again too, and asks first.
+
+A player who can't come can still be replaced after a random draw. Change the name under Pairs in Setup.
+
 ## Scoring a match
 
 Tap a side to give it a point. Two icons at the top make the screen match the court in front of you:
@@ -86,7 +95,7 @@ A match is recognised by its draw and its two pairs. The court isn't part of tha
 ## Before the day
 
 1. Open the site on every phone that keeps scores, and add it to the home screen.
-2. Open it from the home screen and wait for "Ready to use without a connection." at the bottom of Setup. On an iPhone the home screen app has its own storage, so enter the pairs or import the file there and not in Safari.
+2. Open it from the home screen and wait for "Ready to use without a connection." at the bottom of Setup. On an iPhone the home screen app has its own storage, so enter the names or import the file there and not in Safari.
 3. Turn on airplane mode and open it once more to be sure.
 
 With a connection, the app brings itself up to date when it's opened. It never changes while someone uses it.
@@ -98,7 +107,7 @@ With a connection, the app brings itself up to date when it's opened. It never c
 - With one court, the 3rd place match is played just before the final.
 - A stage locks once the next one has a point. Clearing that later score opens it again.
 - Changing the number of courts keeps the scores and plans the group matches again.
-- Points to win and the change of ends are fixed while that stage has scores. Pair names, times and breaks can always change.
+- Points to win and the change of ends are fixed while that stage has scores. Names, times and breaks can always change.
 
 ## Where things are
 

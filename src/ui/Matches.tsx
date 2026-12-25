@@ -102,7 +102,7 @@ export function Matches({ t }: { t: Tournament }) {
       <Page title="Matches">
         <div class="empty">
           <h2>No draw yet</h2>
-          <p>Enter the pairs and make the draw. The matches show up here.</p>
+          <p>Enter the players or pairs, and make the draw. The matches show up here.</p>
           <button type="button" class="button primary" onClick={() => go('setup')}>Go to Setup</button>
           {liveAvailable && <button type="button" class="button plain" onClick={askToJoin}>Join live scores</button>}
           <button type="button" class="button plain" onClick={pickFiles}>Import from another phone</button>

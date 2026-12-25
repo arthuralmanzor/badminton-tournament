@@ -1,26 +1,33 @@
 import type { ComponentChildren } from 'preact';
 import { useId, useState } from 'preact/hooks';
 import { LIMITS } from '../core/config';
-import { groupSizes } from '../core/draw';
+import { groupSizes, pairCount } from '../core/draw';
 import { showCode } from '../core/codes';
 import { onlyWatches } from '../core/live';
 import { fewestSlots, timetable } from '../core/schedule';
 import { formatTime, fromTimeInput, toTimeInput } from '../core/time';
 import {
   addPair,
+  addPlayer,
   canAddPair,
+  canAddPlayer,
   canRemovePair,
+  canRemovePlayer,
   changeCourts,
   changeFormat,
+  changePartners,
   changeRules,
   changeTimes,
   clearScores,
   drawPairs,
+  drawProblem,
   movePairUp,
   pointsLocked,
   removeDraw,
   removePair,
+  removePlayer,
   renamePair,
+  renamePlayer,
   scoredCount,
 } from '../core/tournament';
 import type { Result, Tournament } from '../core/types';
@@ -56,12 +63,21 @@ interface FieldProps {
   unit?: string;
   hideLabel?: boolean;
   disabled?: boolean;
+  longest?: number;
   /** Returns an error to show, or null once the value is saved. */
   onSave: (value: string) => string | null | Promise<string | null>;
 }
 
+/** On to the next name in a list, so a whole list can be typed in one go. */
+function leave(input: HTMLInputElement) {
+  const names = [...(input.closest('ol')?.querySelectorAll('input') ?? [])];
+  const next = names[names.indexOf(input) + 1];
+  if (next) next.focus();
+  else input.blur();
+}
+
 /** Saves when the field is left. A value that can't be used goes back to the last good one. */
-function Field({ label, value, type = 'number', unit, hideLabel, disabled, onSave }: FieldProps) {
+function Field({ label, value, type = 'number', unit, hideLabel, disabled, longest = LIMITS.nameLength, onSave }: FieldProps) {
   const id = useId();
   const [error, setError] = useState<string | null>(null);
   // What's being typed, so a score coming in from another phone doesn't wipe it.
@@ -74,14 +90,14 @@ function Field({ label, value, type = 'number', unit, hideLabel, disabled, onSav
           id={id}
           type={(type === 'time' ? 'time' : 'text') as 'text'}
           inputMode={type === 'number' ? 'numeric' : undefined}
-          maxLength={type === 'text' ? LIMITS.nameLength : undefined}
+          maxLength={type === 'text' ? longest : undefined}
           autoComplete="off"
           value={draft ?? value}
           disabled={disabled}
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-error` : undefined}
           onFocus={(event) => type === 'text' && event.currentTarget.select()}
-          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+          onKeyDown={(event) => event.key === 'Enter' && leave(event.currentTarget)}
           onInput={(event) => setDraft(event.currentTarget.value)}
           onChange={async (event) => {
             setError(await onSave(event.currentTarget.value));
@@ -136,15 +152,90 @@ function PairList({ t }: { t: Tournament }) {
   );
 }
 
+/** One line for each player, or for each pair once the partners are drawn. */
+function PlayerList({ t }: { t: Tournament }) {
+  const { players, pairs } = t.config;
+  const field = (index: number, label: string) => {
+    const { id, name } = players[index]!;
+    return <Field key={id} label={label} hideLabel type="text" longest={LIMITS.playerNameLength} value={name} onSave={(value) => apply((now) => renamePlayer(now, id, value))} />;
+  };
+  if (t.draw) {
+    return (
+      <ol class="pairs">
+        {pairs.map((pair, i) => (
+          <li key={pair.id}>
+            <span class="seed">{i + 1}</span>
+            <div class="partner-names">
+              {field(2 * i, `Pair ${i + 1}, first player`)}
+              {field(2 * i + 1, `Pair ${i + 1}, second player`)}
+            </div>
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  return (
+    <ol class="pairs">
+      {players.map((player, i) => (
+        <li key={player.id}>
+          <span class="seed">{i + 1}</span>
+          {field(i, `Player ${i + 1} name`)}
+          <button type="button" class="icon-button" aria-label={`Remove ${player.name}`} disabled={!canRemovePlayer(t)} onClick={() => apply((now) => removePlayer(now, player.id))}>
+            <Icon name="close" />
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Who plays, before the draw. */
+function Entries({ t }: { t: Tournament }) {
+  const { partners, drawMode, players, pairs } = t.config;
+  const random = partners === 'random';
+  const what = random ? 'player' : 'pair';
+  const canAdd = random ? canAddPlayer(t) : canAddPair(t);
+  const count = random ? players.length : drawMode === 'seeded' ? 'Strongest first' : pairs.length;
+  return (
+    <>
+      <section class="partners">
+        <Choice
+          legend="Partners"
+          value={partners}
+          options={[{ value: 'fixed', label: 'Fixed' }, { value: 'random', label: 'Random' }]}
+          onPick={(value) => apply((now) => changePartners(now, value))}
+        />
+        <p class="note">{random ? 'Enter the players. The draw gives everyone a partner for the whole day.' : 'Enter the pairs that play together.'}</p>
+      </section>
+      <section>
+        <h2 class="section-title">
+          {random ? 'Players' : 'Pairs'}
+          <span>{count}</span>
+        </h2>
+        {random ? <PlayerList t={t} /> : <PairList t={t} />}
+        <button type="button" class="button plain" disabled={!canAdd} onClick={() => apply(random ? addPlayer : addPair)}>
+          <Icon name="plus" />
+          {canAdd ? `Add a ${what}` : `${random ? LIMITS.players[1] : LIMITS.pairs[1]} ${what}s is the most`}
+        </button>
+      </section>
+    </>
+  );
+}
+
 const everywhere = () => (currentLive() ? ' on every phone' : '');
 
-async function draw(count: number) {
-  if (count > 0) {
+async function draw(t: Tournament) {
+  const count = scoredCount(t);
+  const partnersToo = t.draw !== null && t.config.partners === 'random';
+  if (count > 0 || partnersToo) {
+    const changes = partnersToo ? 'draws the partners and the groups again' : 'makes new groups';
     const yes = await ask({
-      title: 'Draw again?',
-      body: `This makes new groups and clears ${scores(count)}${everywhere()}. Export a backup first if you may need them.`,
-      confirm: 'Clear scores and draw again',
-      danger: true,
+      title: partnersToo ? 'Draw new partners?' : 'Draw again?',
+      body: count > 0
+        ? `This ${changes}, and clears ${scores(count)}${everywhere()}. Export a backup first if you may need them.`
+        : `This ${changes}${everywhere()}.`,
+      confirm: count > 0 ? 'Clear scores and draw again' : 'Draw again',
+      danger: count > 0,
     });
     if (!yes) return;
   }
@@ -154,12 +245,14 @@ async function draw(count: number) {
   go('matches');
 }
 
-async function remove(count: number) {
+async function remove(t: Tournament) {
+  const count = scoredCount(t);
+  const random = t.config.partners === 'random';
   const yes =
-    (count === 0 && !currentLive()) ||
+    (count === 0 && !currentLive() && !random) ||
     (await ask({
       title: 'Remove the draw?',
-      body: `This ${count > 0 ? `clears ${scores(count)}` : 'takes the matches away'}${everywhere()}. The pairs and settings stay.`,
+      body: `This ${count > 0 ? `clears ${scores(count)}` : 'takes the matches away'}${everywhere()}. ${random ? 'The players and settings stay, and the next draw makes new pairs.' : 'The pairs and settings stay.'}`,
       confirm: count > 0 ? 'Clear scores and remove draw' : 'Remove draw',
       danger: true,
     }));
@@ -177,25 +270,28 @@ async function clear(count: number) {
 }
 
 function DrawRow({ t }: { t: Tournament }) {
-  const { groupCount, drawMode } = t.config;
+  const { groupCount, drawMode, partners } = t.config;
+  const random = partners === 'random';
   const count = scoredCount(t);
   return (
-    <Row title="Draw" value={`${drawMode === 'random' ? 'Random' : 'Seeded'}, ${groupCount === 1 ? '1 group' : `${groupCount} groups`}`}>
+    <Row title="Draw" value={`${random || drawMode === 'random' ? 'Random' : 'Seeded'}, ${groupCount === 1 ? '1 group' : `${groupCount} groups`}`}>
       {t.draw ? (
         <>
-          <p class="note">To change the pairs or the groups, remove the draw first.</p>
-          <button type="button" class="button" onClick={() => remove(count)}>Remove draw</button>
-          <button type="button" class="button" onClick={() => draw(count)}>Draw again</button>
+          <p class="note">To change {random ? 'who plays' : 'the pairs'} or the groups, remove the draw first.</p>
+          <button type="button" class="button" onClick={() => remove(t)}>Remove draw</button>
+          <button type="button" class="button" onClick={() => draw(t)}>Draw again</button>
           {count > 0 && <button type="button" class="button danger" onClick={() => clear(count)}>Clear all scores</button>}
         </>
       ) : (
         <>
-          <Choice
-            legend="Order"
-            value={drawMode}
-            options={[{ value: 'random', label: 'Random' }, { value: 'seeded', label: 'Seeded by list order' }]}
-            onPick={(mode) => apply((now) => changeFormat(now, { drawMode: mode }))}
-          />
+          {!random && (
+            <Choice
+              legend="Order"
+              value={drawMode}
+              options={[{ value: 'random', label: 'Random' }, { value: 'seeded', label: 'Seeded by list order' }]}
+              onPick={(mode) => apply((now) => changeFormat(now, { drawMode: mode }))}
+            />
+          )}
           <Choice
             legend="Groups"
             value={groupCount}
@@ -327,6 +423,7 @@ function LiveRow() {
 export function Setup({ t }: { t: Tournament }) {
   const { config } = t;
   const drawn = t.draw !== null;
+  const problem = drawProblem(config);
   const plan = timetable(config, fewestSlots(groupSizes(config), config.courts));
   const { live } = useAppState();
   if (onlyWatches(live)) {
@@ -340,24 +437,12 @@ export function Setup({ t }: { t: Tournament }) {
 
   return (
     <Page title="Setup">
-      {!drawn && (
-        <section>
-          <h2 class="section-title">
-            Pairs
-            <span>{config.drawMode === 'seeded' ? 'Strongest first' : config.pairs.length}</span>
-          </h2>
-          <PairList t={t} />
-          <button type="button" class="button plain" disabled={!canAddPair(t)} onClick={() => apply(addPair)}>
-            <Icon name="plus" />
-            {canAddPair(t) ? 'Add a pair' : `${LIMITS.pairs[1]} pairs is the most`}
-          </button>
-        </section>
-      )}
+      {!drawn && <Entries t={t} />}
 
       <section class="rows">
         {drawn && (
-          <Row title="Pairs" value={String(config.pairs.length)}>
-            <PairList t={t} />
+          <Row title="Pairs" value={String(pairCount(config))}>
+            {config.partners === 'random' ? <PlayerList t={t} /> : <PairList t={t} />}
           </Row>
         )}
         <DrawRow t={t} />
@@ -379,7 +464,8 @@ export function Setup({ t }: { t: Tournament }) {
 
       {!drawn && (
         <div class="start-draw">
-          <button type="button" class="button primary wide" onClick={() => draw(0)}>Make the draw</button>
+          <button type="button" class="button primary wide" disabled={problem !== null} onClick={() => draw(t)}>Make the draw</button>
+          {problem && <p class="problem" role="status">{problem}</p>}
           {!live && (
             <>
               <p class="note">Already drawn on another phone?</p>

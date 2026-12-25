@@ -1,5 +1,5 @@
 import { checkedConfig, defaultConfig, LIMITS, withTarget } from './config';
-import { makeDraw } from './draw';
+import { drawPartners, makeDraw, namePairs } from './draw';
 import type { Random } from './random';
 import { scheduleGroups, timetable, type Timetable } from './schedule';
 import {
@@ -14,7 +14,7 @@ import {
   winnerOf,
 } from './scoring';
 import { rankGroup, type Table } from './standings';
-import { fail, ok, type Config, type Play, type Result, type Rules, type Side, type Stage, type Tournament } from './types';
+import { fail, ok, type Config, type Pair, type Partners, type Play, type Player, type Result, type Rules, type Side, type Stage, type Tournament } from './types';
 
 export interface Entrant {
   /** Null until the earlier stage decides it. */
@@ -251,11 +251,18 @@ export function playMatch(t: Tournament, id: string, action: MatchAction): Tourn
   return { ...t, plays: hasScore(after) || after.swapped ? { ...others, [id]: after } : others };
 }
 
-export const drawPairs = (t: Tournament, random: Random): Tournament => ({
-  ...t,
-  draw: makeDraw(t.config, random),
-  plays: {},
-});
+/** Why there can't be a draw yet, or null when there can. */
+export const drawProblem = ({ partners, players }: Config) =>
+  partners === 'random' && players.length % 2 === 1
+    ? `With ${players.length} players, one has no partner. Add or remove a player.`
+    : null;
+
+/** Draws the partners first if they're random, then the groups. */
+export function drawPairs(t: Tournament, random: Random): Tournament {
+  if (drawProblem(t.config)) return t;
+  const config = drawPartners(t.config, random);
+  return { config, draw: makeDraw(config, random), plays: {} };
+}
 
 export const removeDraw = (t: Tournament): Tournament => ({ ...t, draw: null, plays: {} });
 
@@ -300,23 +307,60 @@ export function changeRules(t: Tournament, which: 'group' | 'knockout', change: 
   return withConfig(t, { ...t.config, [which]: { ...rules, ...rest } });
 }
 
-export function renamePair(t: Tournament, id: string, name: string): Result<Tournament> {
-  const pairs = t.config.pairs.map((pair) => (pair.id === id ? { ...pair, name: name.trim() } : pair));
-  return withConfig(t, { ...t.config, pairs });
-}
+const renamed = (list: (Pair | Player)[], id: string, name: string) =>
+  list.map((entry) => (entry.id === id ? { ...entry, name: name.trim() } : entry));
 
-export function addPair(t: Tournament): Result<Tournament> {
-  if (t.draw) return fail(DRAWN);
-  const { pairs } = t.config;
+/** The list with one more, like "Pair 9", under the first free id. */
+function withNext(list: (Pair | Player)[], letter: 'p' | 'n', what: 'Pair' | 'Player'): (Pair | Player)[] {
   const firstFree = (taken: (candidate: number) => boolean) => {
     let n = 1;
     while (taken(n)) n++;
     return n;
   };
-  const id = firstFree((n) => pairs.some((pair) => pair.id === `p${n}`));
-  const number = firstFree((n) => n <= pairs.length || pairs.some((pair) => pair.name.toLowerCase() === `pair ${n}`));
-  return withConfig(t, { ...t.config, pairs: [...pairs, { id: `p${id}`, name: `Pair ${number}` }] });
+  const id = firstFree((n) => list.some((entry) => entry.id === `${letter}${n}`));
+  const number = firstFree((n) => n <= list.length || list.some((entry) => entry.name.toLowerCase() === `${what} ${n}`.toLowerCase()));
+  return [...list, { id: `${letter}${id}`, name: `${what} ${number}` }];
 }
+
+export const renamePair = (t: Tournament, id: string, name: string): Result<Tournament> =>
+  withConfig(t, { ...t.config, pairs: renamed(t.config.pairs, id, name) });
+
+/** Renames the player's pair along with the player once the partners are drawn. */
+export function renamePlayer(t: Tournament, id: string, name: string): Result<Tournament> {
+  const players = renamed(t.config.players, id, name);
+  const pairs = t.draw && t.config.partners === 'random' ? namePairs(t.config.pairs, players) : t.config.pairs;
+  return withConfig(t, { ...t.config, players, pairs });
+}
+
+/** "Ana & Ben" becomes two players. A pair that has no two names in it becomes "Player 3" and "Player 4". */
+function playersFrom(pairs: Pair[]): Player[] {
+  const names = pairs.flatMap(({ name }) => {
+    const parts = name.split(/\s*(?:[&+/,]|\band\b)\s*/i);
+    return parts.length === 2 ? parts : ['', ''];
+  });
+  const known = names.map((name) => name.toLowerCase());
+  return names.reduce<Player[]>((players, name, i) => {
+    const usable = name !== '' && name.length <= LIMITS.playerNameLength && known.indexOf(name.toLowerCase()) === i;
+    const next = withNext(players, 'n', 'Player');
+    return usable ? renamed(next, next.at(-1)!.id, name) : next;
+  }, []);
+}
+
+/** Players and pairs both stay, so changing it back and forth loses nothing. */
+export function changePartners(t: Tournament, partners: Partners): Result<Tournament> {
+  if (t.draw) return fail(DRAWN);
+  const { players, pairs } = t.config;
+  return withConfig(t, { ...t.config, partners, players: partners === 'random' && players.length === 0 ? playersFrom(pairs) : players });
+}
+
+export const addPlayer = (t: Tournament): Result<Tournament> =>
+  t.draw ? fail(DRAWN) : withConfig(t, { ...t.config, players: withNext(t.config.players, 'n', 'Player') });
+
+export const removePlayer = (t: Tournament, id: string): Result<Tournament> =>
+  t.draw ? fail(DRAWN) : withConfig(t, { ...t.config, players: t.config.players.filter((player) => player.id !== id) });
+
+export const addPair = (t: Tournament): Result<Tournament> =>
+  t.draw ? fail(DRAWN) : withConfig(t, { ...t.config, pairs: withNext(t.config.pairs, 'p', 'Pair') });
 
 export function removePair(t: Tournament, id: string): Result<Tournament> {
   if (t.draw) return fail(DRAWN);
@@ -333,3 +377,5 @@ export function movePairUp(t: Tournament, id: string): Result<Tournament> {
 
 export const canAddPair = (t: Tournament) => t.config.pairs.length < LIMITS.pairs[1];
 export const canRemovePair = (t: Tournament) => t.config.pairs.length > LIMITS.pairs[0];
+export const canAddPlayer = (t: Tournament) => t.config.players.length < LIMITS.players[1];
+export const canRemovePlayer = (t: Tournament) => t.config.players.length > LIMITS.players[0];

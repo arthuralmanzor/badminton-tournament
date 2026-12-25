@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newTournament, openThenGoOffline } from './server';
+import { groupMatches, newTournament, openThenGoOffline } from './server';
 
 const tab = (page: Page, name: string) => page.getByRole('link', { name }).click();
 const dialog = (page: Page) => page.getByRole('dialog');
@@ -49,7 +49,7 @@ test('two phones score one tournament offline and put it together', async ({ pag
   await ana.getByText('Draw', { exact: true }).click();
   await ana.getByText('Seeded by list order').click();
   await ana.getByRole('button', { name: 'Make the draw' }).click();
-  const ids = await ana.locator('[data-match]:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
+  const ids = await groupMatches(ana);
   const drawFile = await exportFile(ana);
   const [chooser] = await Promise.all([ben.waitForEvent('filechooser'), ben.getByRole('button', { name: 'Import the tournament' }).click()]);
   await chooser.setFiles(drawFile);

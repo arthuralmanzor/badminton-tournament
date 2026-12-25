@@ -1,17 +1,22 @@
-import { fail, ok, type Config, type Pair, type Result, type Rules } from './types';
+import { fail, ok, type Config, type Pair, type Player, type Result, type Rules } from './types';
 
 export const LIMITS = {
   pairs: [4, 12],
+  players: [8, 24],
   groupCount: [1, 2],
   courts: [1, 4],
   target: [2, 99],
   minutes: [1, 180],
   breakMinutes: [0, 180],
   nameLength: 40,
+  // Two of them and " & " have to fit in the name of a pair.
+  playerNameLength: 18,
 } as const;
 
 export function defaultConfig(): Config {
   return {
+    partners: 'fixed',
+    players: [],
     pairs: Array.from({ length: 8 }, (_, i) => ({ id: `p${i + 1}`, name: `Pair ${i + 1}` })),
     drawMode: 'random',
     groupCount: 2,
@@ -40,23 +45,30 @@ function rulesError(label: string, rules: Rules): string | null {
   );
 }
 
-function pairsError(pairs: Pair[]): string | null {
-  const [min, max] = LIMITS.pairs;
-  if (pairs.length < min || pairs.length > max) return `A tournament needs ${min} to ${max} pairs.`;
+function namesError(list: (Pair | Player)[], what: 'pair' | 'player', [min, max]: readonly [number, number], longest: number): string | null {
+  if (list.length < min || list.length > max) return `A tournament needs ${min} to ${max} ${what}s.`;
   const names = new Set<string>();
-  for (const { name } of pairs) {
-    if (name.trim() === '') return 'Every pair needs a name.';
-    if (name.length > LIMITS.nameLength) return `Pair names can have up to ${LIMITS.nameLength} characters.`;
+  for (const { name } of list) {
+    if (name.trim() === '') return `Every ${what} needs a name.`;
+    if (name.length > longest) return `The name of a ${what} can have up to ${longest} characters.`;
     const key = name.trim().toLowerCase();
-    if (names.has(key)) return `Two pairs are called "${name.trim()}".`;
+    if (names.has(key)) return `Two ${what}s are called "${name.trim()}".`;
     names.add(key);
   }
-  return new Set(pairs.map((pair) => pair.id)).size === pairs.length ? null : 'Two pairs share an id.';
+  return new Set(list.map((entry) => entry.id)).size === list.length ? null : `Two ${what}s share an id.`;
+}
+
+function playersError({ partners, players }: Config): string | null {
+  if (partners === 'fixed' && players.length === 0) return null;
+  // Without it, two different pairs could end up with the same name.
+  if (players.some((player) => player.name.includes('&'))) return 'Enter one player here, not a pair.';
+  return namesError(players, 'player', LIMITS.players, LIMITS.playerNameLength);
 }
 
 export function configError(config: Config): string | null {
   return (
-    pairsError(config.pairs) ??
+    playersError(config) ??
+    namesError(config.pairs, 'pair', LIMITS.pairs, LIMITS.nameLength) ??
     rangeError('Groups', config.groupCount, LIMITS.groupCount) ??
     rangeError('Courts', config.courts, LIMITS.courts) ??
     rangeError('Start time', config.startsAt, [0, 24 * 60 - 1]) ??

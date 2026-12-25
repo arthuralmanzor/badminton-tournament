@@ -62,3 +62,43 @@ test('draws random partners, and gives the players back when the draw is removed
   const names = await fields.evaluateAll((all) => all.map((field) => (field as HTMLInputElement).value));
   expect(names.sort()).toEqual([...PLAYERS.filter((name) => name !== gone), 'Iris'].sort());
 });
+
+test('a click selects the whole value, and Tab goes through the names', async ({ page }) => {
+  await openThenGoOffline(4297, [page]);
+  await newTournament(page);
+  await page.getByText('Random', { exact: true }).first().click();
+  const player = (number: number) => page.getByLabel(`Player ${number} name`);
+  const selected = () => page.evaluate(() => getSelection()!.toString());
+
+  await player(3).click();
+  expect(await selected()).toBe('Player 3');
+  await player(3).click();
+  expect(await selected()).toBe('');
+  await player(1).click();
+  for (const name of ['Ana', 'Ben', 'Chloe']) {
+    await page.keyboard.type(name);
+    await page.keyboard.press('Tab');
+  }
+  await expect(player(4)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.type('Cleo');
+  await page.keyboard.press('Tab');
+  for (const [number, name] of [[1, 'Ana'], [2, 'Ben'], [3, 'Cleo'], [4, 'Player 4']] as const) await expect(player(number)).toHaveValue(name);
+
+  // From the last name to the button, and with it to a new name.
+  await player(16).click();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Add a player' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(player(17)).toBeFocused();
+  await page.keyboard.type('Quinn');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Remove Quinn' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(player(17)).toHaveCount(0);
+
+  await page.getByText('Group matches', { exact: true }).click();
+  await page.getByLabel('Points to win').first().click();
+  expect(await selected()).toBe('21');
+});

@@ -1,6 +1,7 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { isPasscode } from '../core/codes';
 import { Modal } from './dialog';
+import { selectAll } from './selectAll';
 
 interface Props {
   title: string;
@@ -19,6 +20,9 @@ export function PasscodeForm({ title, text, label, first = '', confirm, cancel =
   const [pass, setPass] = useState(first);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  // Opening the dialog focuses the field, but Safari doesn't keep a selection made during that.
+  useEffect(() => field.current?.select(), []);
   return (
     <Modal label={title} upright onCancel={onCancel}>
       <form
@@ -35,12 +39,14 @@ export function PasscodeForm({ title, text, label, first = '', confirm, cancel =
         <label class="join-field">
           <span>{label}</span>
           <input
+            ref={field}
             class="passcode"
             type="text"
             inputMode="numeric"
             autoComplete="off"
             maxLength={8}
             value={pass}
+            {...selectAll}
             aria-invalid={error !== null}
             onInput={(event) => {
               setPass(event.currentTarget.value.trim());

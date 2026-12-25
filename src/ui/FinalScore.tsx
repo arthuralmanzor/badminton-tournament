@@ -5,6 +5,7 @@ import { matchName, pairName, playMatch, type Match } from '../core/tournament';
 import type { Side, Tournament } from '../core/types';
 import { ask, Modal } from './dialog';
 import { Icon } from './Icon';
+import { selectAll } from './selectAll';
 import { update } from './store';
 
 const SIDES = ['a', 'b'] as const;
@@ -94,6 +95,7 @@ export function FinalScore({ t, matches, pick, onDone }: FinalScoreProps) {
                   autoComplete="off"
                   maxLength={2}
                   value={values[side]}
+                  {...selectAll}
                   onInput={(event) => {
                     setValues({ ...values, [side]: event.currentTarget.value });
                     setError(null);

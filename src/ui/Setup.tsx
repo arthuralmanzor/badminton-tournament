@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, TargetedKeyboardEvent, TargetedMouseEvent } from 'preact';
 import { useId, useState } from 'preact/hooks';
 import { LIMITS } from '../core/config';
 import { groupSizes, pairCount } from '../core/draw';
@@ -40,6 +40,7 @@ import { askToJoin, changePasscode, goLive, keepScore, leaveLive, liveAvailable,
 import { Finish } from './Matches';
 import { OfflineNote, Page } from './Page';
 import { go } from './route';
+import { selectAll } from './selectAll';
 import { currentLive, update, useAppState } from './store';
 
 type Change = (t: Tournament) => Result<Tournament>;
@@ -68,12 +69,21 @@ interface FieldProps {
   onSave: (value: string) => string | null | Promise<string | null>;
 }
 
-/** On to the next name in a list, so a whole list can be typed in one go. */
-function leave(input: HTMLInputElement) {
-  const names = [...(input.closest('ol')?.querySelectorAll('input') ?? [])];
-  const next = names[names.indexOf(input) + 1];
-  if (next) next.focus();
-  else input.blur();
+/** The next name after a name in a list, and the next button after a button. */
+function neighbour(element: HTMLElement, step: 1 | -1): HTMLElement | undefined {
+  const alike = [...(element.closest('ol')?.querySelectorAll<HTMLElement>(`${element.localName}:enabled`) ?? [])];
+  return alike[alike.indexOf(element) + step];
+}
+
+/** Tab goes from name to name and then to the button below the list. The buttons in it come on the way back. */
+function tabThrough(event: TargetedKeyboardEvent<HTMLOListElement>) {
+  if (event.key !== 'Tab') return;
+  const from = event.target as HTMLElement;
+  const below = from.localName === 'input' && !event.shiftKey ? event.currentTarget.nextElementSibling : null;
+  const next = neighbour(from, event.shiftKey ? -1 : 1) ?? (below?.matches('button:enabled') ? (below as HTMLElement) : null);
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
 }
 
 /** Saves when the field is left. A value that can't be used goes back to the last good one. */
@@ -96,8 +106,13 @@ function Field({ label, value, type = 'number', unit, hideLabel, disabled, longe
           disabled={disabled}
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-error` : undefined}
-          onFocus={(event) => type === 'text' && event.currentTarget.select()}
-          onKeyDown={(event) => event.key === 'Enter' && leave(event.currentTarget)}
+          {...selectAll}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            const next = neighbour(event.currentTarget, 1);
+            if (next) next.focus();
+            else event.currentTarget.blur();
+          }}
           onInput={(event) => setDraft(event.currentTarget.value)}
           onChange={async (event) => {
             setError(await onSave(event.currentTarget.value));
@@ -131,7 +146,7 @@ function PairList({ t }: { t: Tournament }) {
   const { pairs, drawMode } = t.config;
   const fixed = t.draw !== null;
   return (
-    <ol class="pairs">
+    <ol class="pairs" onKeyDown={tabThrough}>
       {pairs.map((pair, i) => (
         <li key={pair.id}>
           <span class="seed">{i + 1}</span>
@@ -161,7 +176,7 @@ function PlayerList({ t }: { t: Tournament }) {
   };
   if (t.draw) {
     return (
-      <ol class="pairs">
+      <ol class="pairs" onKeyDown={tabThrough}>
         {pairs.map((pair, i) => (
           <li key={pair.id}>
             <span class="seed">{i + 1}</span>
@@ -175,7 +190,7 @@ function PlayerList({ t }: { t: Tournament }) {
     );
   }
   return (
-    <ol class="pairs">
+    <ol class="pairs" onKeyDown={tabThrough}>
       {players.map((player, i) => (
         <li key={player.id}>
           <span class="seed">{i + 1}</span>
@@ -196,6 +211,12 @@ function Entries({ t }: { t: Tournament }) {
   const what = random ? 'player' : 'pair';
   const canAdd = random ? canAddPlayer(t) : canAddPair(t);
   const count = random ? players.length : drawMode === 'seeded' ? 'Strongest first' : pairs.length;
+  const add = (event: TargetedMouseEvent<HTMLButtonElement>) => {
+    apply(random ? addPlayer : addPair);
+    const list = event.currentTarget.previousElementSibling;
+    // Straight on to the new name, but only from the keyboard. On a phone the keyboard would cover the button.
+    if (event.detail === 0) setTimeout(() => list?.querySelector<HTMLElement>('li:last-child input')?.focus());
+  };
   return (
     <>
       <section class="partners">
@@ -213,7 +234,7 @@ function Entries({ t }: { t: Tournament }) {
           <span>{count}</span>
         </h2>
         {random ? <PlayerList t={t} /> : <PairList t={t} />}
-        <button type="button" class="button plain" disabled={!canAdd} onClick={() => apply(random ? addPlayer : addPair)}>
+        <button type="button" class="button plain" disabled={!canAdd} onClick={add}>
           <Icon name="plus" />
           {canAdd ? `Add a ${what}` : `${random ? LIMITS.players[1] : LIMITS.pairs[1]} ${what}s is the most`}
         </button>

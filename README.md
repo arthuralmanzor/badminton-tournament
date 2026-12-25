@@ -49,6 +49,8 @@ Setup asks for the partners first:
 - **Fixed:** enter the pairs that play together. The draw makes the groups.
 - **Random:** enter the players, 8 to 24 of them. The draw gives everyone a partner, then makes the groups. The pairs stay together for the whole tournament. Draw again draws the partners again too, and asks first.
 
+To enter a list quickly, type a name and press Tab or Enter for the next one. Shift and Tab goes back.
+
 A player who can't come can still be replaced after a random draw. Change the name under Pairs in Setup.
 
 ## Scoring a match

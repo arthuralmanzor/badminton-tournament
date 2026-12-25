@@ -246,6 +246,8 @@ test('the link only lets people watch, until they enter the passcode', async ({ 
 
   const other = await newPhone(browser);
   await other.goto(link);
+  // Joining ends on Matches, so a tap before that would be undone.
+  await expect(status(other)).toHaveText('Live');
   await tab(other, 'Setup');
   await expect(other.getByRole('heading', { name: 'Watching only' })).toBeVisible();
   await other.getByRole('button', { name: 'Keep score' }).click();

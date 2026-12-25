@@ -16,6 +16,10 @@ export interface Live {
   code: string;
   /** The code that lets others watch. Null until the backend has told it, and on a phone that only watches. */
   watch: string | null;
+  /** What someone who watches types to keep score. Null when none is set, and on a phone that only watches. */
+  pass: string | null;
+  /** A passcode chosen on this phone that the backend doesn't have yet. */
+  newPass: string | null;
   /** This phone, as a random id. */
   me: string;
   /** The last version this phone has seen. */
@@ -67,10 +71,11 @@ export function readLive(saved: string): Live | null {
   const { live } = JSON.parse(saved) as { live?: Partial<Live> | null };
   if (typeof live?.code !== 'string' || typeof live.me !== 'string') return null;
   const { code, me, rev, by } = live;
-  const watch = typeof live.watch === 'string' ? live.watch : null;
+  const text = (value: unknown) => (typeof value === 'string' ? value : null);
+  const codes = { code, watch: text(live.watch), pass: text(live.pass), newPass: text(live.newPass) };
   const base = live.base ? readBackup(makeBackup(live.base, new Date(0))) : null;
-  if (!base?.ok || !Number.isInteger(rev)) return { code, watch, me, rev: 0, base: null, by: {} };
-  return { code, watch, me, rev: rev!, base: base.value.tournament, by: phones(by) };
+  if (!base?.ok || !Number.isInteger(rev)) return { ...codes, me, rev: 0, base: null, by: {} };
+  return { ...codes, me, rev: rev!, base: base.value.tournament, by: phones(by) };
 }
 
 const isValid = (t: Tournament) => readBackup(makeBackup(t, new Date(0))).ok;

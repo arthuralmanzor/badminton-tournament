@@ -3,9 +3,10 @@ const CACHE = 'badminton-__VERSION__';
 const FILES = __FILES__;
 
 self.addEventListener('install', (event) => {
-  // No skipWaiting: a new version waits until the app is closed, so it never swaps mid-match.
   const fresh = FILES.map((file) => new Request(file, { cache: 'reload' }));
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(fresh)));
+  // Without skipWaiting, one forgotten tab would keep the old version on the phone. An open page has
+  // all its code already, so it goes on as it is. src/ui/offline.ts decides when it loads again.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

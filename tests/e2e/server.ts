@@ -1,6 +1,8 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { preview } from 'vite';
 
+export const newTournament = (page: Page) => page.getByRole('button', { name: 'New tournament' }).click();
+
 /** Serves the build until every page has what it needs, then takes the server and the network away. */
 export async function openThenGoOffline(port: number, pages: Page[]) {
   const server = await preview({ configFile: false, logLevel: 'silent', preview: { host: 'localhost', port } });

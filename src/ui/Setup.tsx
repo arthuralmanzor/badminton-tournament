@@ -27,12 +27,11 @@ import type { Result, Tournament } from '../core/types';
 import { Choice } from './Choice';
 import { ask } from './dialog';
 import { exportBackup, shareScores } from './files';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { pickFiles, scores } from './importFiles';
-import { askToJoin, goLive, leaveLive, liveAvailable, shareLink, useConnection } from './live';
+import { askToJoin, changePasscode, goLive, keepScore, leaveLive, liveAvailable, shareLink, stopWatching, useConnection } from './live';
 import { Finish } from './Matches';
-import { useOfflineStatus } from './offline';
-import { Page } from './Page';
+import { OfflineNote, Page } from './Page';
 import { go } from './route';
 import { currentLive, update, useAppState } from './store';
 
@@ -256,21 +255,22 @@ function RulesRow({ t, which, title }: { t: Tournament; which: 'group' | 'knocko
 
 const LIVE_TEXT = {
   connecting: 'Connecting…',
-  live: 'Every phone that joined sees the scores as they happen.',
+  live: 'Everyone with the link sees the scores as they happen.',
   offline: 'No connection right now. Scoring works as usual, and the scores go out once there is one.',
   gone: 'These live scores have ended. All scores are still on this phone.',
   outdated: 'Another phone uses a newer version of the app. Close the app and open it again to update it.',
 };
 
-function Invite({ title, code }: { title: string; code: string }) {
+/** Something to pass on, with a button for it. */
+function Invite({ title, code, action, icon, onClick }: { title: string; code: string; action: string; icon: IconName; onClick: () => void }) {
   return (
     <div class="invite">
       <p>
         {title}
-        <span class="code">{showCode(code)}</span>
+        <span class="code">{code}</span>
       </p>
-      <button type="button" class="icon-button" aria-label={`Share the link: ${title.toLowerCase()}`} onClick={() => shareLink(code, `Badminton: ${title.toLowerCase()}`)}>
-        <Icon name="share" />
+      <button type="button" class="icon-button" aria-label={action} onClick={onClick}>
+        <Icon name={icon} />
       </button>
     </div>
   );
@@ -278,7 +278,7 @@ function Invite({ title, code }: { title: string; code: string }) {
 
 const WATCH_TEXT = {
   ...LIVE_TEXT,
-  live: 'The scores show up here as they happen. This phone can\'t change them.',
+  live: 'The scores show up here as they happen. To change them, this phone needs the passcode.',
   offline: 'No connection right now. The scores catch up once there is one.',
 };
 
@@ -289,9 +289,9 @@ function Watching({ code }: { code: string }) {
     <section class="empty">
       <h2>Watching only</h2>
       <p>{WATCH_TEXT[connection]}</p>
-      <button type="button" class="button primary" onClick={() => shareLink(code, 'Badminton: only watch')}>Share the link</button>
-      <button type="button" class="button plain" onClick={askToJoin}>Join to keep score</button>
-      <button type="button" class="button plain" onClick={leaveLive}>Stop watching</button>
+      <button type="button" class="button primary" onClick={keepScore}>Keep score</button>
+      <button type="button" class="button plain" onClick={() => shareLink(code)}>Share the link</button>
+      <button type="button" class="button plain" onClick={stopWatching}>Stop watching</button>
     </section>
   );
 }
@@ -302,7 +302,7 @@ function LiveRow() {
   if (!live) {
     return (
       <Row title="Live scores" value="Off">
-        <p class="note">Several phones can keep score and see each other's scores as they happen. Scoring goes on without a connection.</p>
+        <p class="note">Everyone with the link sees the scores as they happen, and people with the passcode can keep score too. Scoring goes on without a connection.</p>
         <button type="button" class="button primary" onClick={goLive}>Go live</button>
         <button type="button" class="button" onClick={askToJoin}>Join another phone</button>
       </Row>
@@ -314,9 +314,9 @@ function LiveRow() {
       <p class="note">{LIVE_TEXT[connection]}</p>
       {working && live.rev > 0 && (
         <>
-          <Invite title="Keep score" code={live.code} />
-          {live.watch && <Invite title="Only watch" code={live.watch} />}
-          <p class="note">Send the first link only to the people who keep score.{live.watch && ' The second one is for everyone else.'}</p>
+          {live.watch && <Invite title="Link for everyone" code={showCode(live.watch)} action="Share the link" icon="share" onClick={() => shareLink(live.watch!)} />}
+          <Invite title="Passcode to keep score" code={live.newPass ?? live.pass ?? 'Not set yet'} action="Change the passcode" icon="edit" onClick={changePasscode} />
+          <p class="note">Give the passcode only to the people who keep score. They open the same link and tap Keep score.</p>
         </>
       )}
       <button type="button" class="button" onClick={leaveLive}>Leave live scores</button>
@@ -324,23 +324,16 @@ function LiveRow() {
   );
 }
 
-const OFFLINE_TEXT = {
-  ready: 'Ready to use without a connection.',
-  saving: 'Getting ready to work without a connection…',
-  unavailable: "This browser can't keep the app for use without a connection.",
-};
-
 export function Setup({ t }: { t: Tournament }) {
   const { config } = t;
   const drawn = t.draw !== null;
   const plan = timetable(config, fewestSlots(groupSizes(config), config.courts));
-  const offline = useOfflineStatus();
   const { live } = useAppState();
   if (onlyWatches(live)) {
     return (
       <Page title="Setup">
         <Watching code={live!.code} />
-        <p class="footnote">{OFFLINE_TEXT[offline]}</p>
+        <OfflineNote />
       </Page>
     );
   }
@@ -397,7 +390,7 @@ export function Setup({ t }: { t: Tournament }) {
         </div>
       )}
 
-      <p class="footnote">{OFFLINE_TEXT[offline]}</p>
+      <OfflineNote />
     </Page>
   );
 }

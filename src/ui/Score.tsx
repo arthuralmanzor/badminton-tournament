@@ -9,6 +9,7 @@ import { ask, MenuButton } from './dialog';
 import { exportBackup } from './files';
 import { FinalScore } from './FinalScore';
 import { Icon } from './Icon';
+import { keepScore } from './live';
 import { closeMatch } from './route';
 import { update, useAppState } from './store';
 import { useWakeLock } from './wakeLock';
@@ -70,7 +71,7 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
   };
 
   const undo = spectator ? (
-    <span class="only-watching">Watching only</span>
+    <button type="button" class="undo" onClick={keepScore}>Only watching. Keep score?</button>
   ) : (
     <button type="button" class="undo" disabled={!canUndo} onClick={() => act({ type: 'undo' })}>
       <Icon name="undo" />

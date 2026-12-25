@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { chromium, devices, expect, test, type Page } from '@playwright/test';
 import decodeQR from 'qr/decode.js';
 import { preview } from 'vite';
+import { newTournament } from './server';
 
 const SIZE = 720;
 const dialog = (page: Page) => page.getByRole('dialog');
@@ -71,6 +72,7 @@ test('two phones sync by scanning each other, with a manual way next to it', asy
   const server = await preview({ configFile: false, logLevel: 'silent', preview: { host: 'localhost', port: 4699 } });
   const url = server.resolvedUrls!.local[0]!;
   await ana.goto(url);
+  await newTournament(ana);
   await ana.getByRole('button', { name: 'Make the draw' }).click();
   const empty = await save(ana);
   const ids = await ana.locator('[data-match]:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
@@ -133,5 +135,13 @@ test('two phones sync by scanning each other, with a manual way next to it', asy
   });
 
   await ben.context().browser()!.close();
+  await server.close();
+});
+
+test('takes a link that comes right as the app loads', async ({ page }) => {
+  const server = await preview({ configFile: false, logLevel: 'silent', preview: { host: 'localhost', port: 4698 } });
+  await page.addInitScript(() => addEventListener('load', () => (location.hash = '#/sync/AAAA'), { once: true }));
+  await page.goto(server.resolvedUrls!.local[0]!);
+  await expect(dialog(page)).toContainText("This tournament isn't here");
   await server.close();
 });

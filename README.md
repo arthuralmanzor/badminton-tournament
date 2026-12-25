@@ -1,6 +1,6 @@
 # Badminton doubles tournament
 
-Runs a one-day doubles tournament from a phone: the draw, the schedule, live scoring, the standings and the knockouts. Several phones can score at once and see each other's scores live, or sync by scanning each other without a connection. Players can watch along. It opens and works without a connection after the first visit, and every phone keeps its own copy of everything.
+Runs a one-day doubles tournament from a phone: the draw, the schedule, live scoring, the standings and the knockouts. Several phones can score at once and see each other's scores live, or sync by scanning each other without a connection. Everyone else can watch along with one link, and a passcode decides who keeps score. It opens and works without a connection after the first visit, and every phone keeps its own copy of everything.
 
 ## Run it
 
@@ -10,7 +10,7 @@ Needs Node 22.19 or later.
 - `npm run dev` to work on it. The service worker is off here.
 - `npm run server` runs the backend for live scores on this computer, with its own SQLite file. The app uses it when opened on `localhost`.
 - `npm test` for the unit tests
-- `npx playwright install chromium`, once, then `npm run test:e2e`. It builds the app, starts a backend with an empty database, and plays whole tournaments. One is on a single phone offline, one shares files between two phones, and one is live while a phone loses its connection. Another scans a QR code with a video as the camera. Stop `npm run server` first.
+- `npx playwright install chromium`, once, then `npm run test:e2e`. It builds the app, starts a backend with an empty database, and plays whole tournaments. One is on a single phone offline, one shares files between two phones, and one is live while a phone loses its connection. Another scans a QR code with a video as the camera, and one publishes a new version while the app is open. Stop `npm run server` first.
 - `npm run build` writes the site to `dist`
 
 ## Put it online
@@ -53,15 +53,17 @@ Each court moves to its next match as soon as its own is finished. The times are
 
 ## Live scores
 
-1. One person makes the draw, then opens Live scores in Setup and taps Go live. That gives two links.
-2. Share Keep score with the people who keep score, and Only watch with everyone else. They open the link. In an app on the iPhone home screen, tap Join live scores in Setup and paste the link or type the code. A link opens in Safari there, which keeps its own scores.
-3. Everyone scores their own matches. A change shows on the other phones within about 5 seconds, and within about 10 for people who only watch.
+1. One person taps New tournament, makes the draw, then opens Live scores in Setup and taps Go live. The app suggests a passcode, which can be changed to any 4 to 8 digits.
+2. Share the link with everyone, for example in the group chat. It opens the scores, and nothing can be changed there.
+3. Whoever keeps score taps Keep score and enters the passcode once. That needs a connection, and scoring afterwards doesn't.
 
-Next to the title it says Live or Offline. Offline, a phone scores as usual and sends everything once it has a connection.
+In an app on the iPhone home screen, tap Join a tournament and type the code, or paste the link. A link opens in Safari there, which keeps its own scores.
+
+A change shows on the other phones within about 5 seconds, and within about 10 for people who watch. Next to the title it says Live or Offline. Offline, a phone scores as usual and sends everything once it has a connection.
 
 One phone scores a match at a time. The other phones that keep score can take over. When two phones without a connection scored the same match, the app asks which score is right.
 
-Anyone with the first link or its code can change scores. The second link can't change anything, because the backend refuses it.
+Everyone who keeps score can also change the setup and the passcode, which Setup shows under Live scores. A new passcode doesn't stop phones that already keep score. After 10 wrong tries nobody can enter the passcode for 10 minutes, or until someone who keeps score changes it. The backend checks all of this, so a phone that only watches can't get around it.
 
 ## Syncing without a connection
 
@@ -87,7 +89,7 @@ A match is recognised by its draw and its two pairs. The court isn't part of tha
 2. Open it from the home screen and wait for "Ready to use without a connection." at the bottom of Setup. On an iPhone the home screen app has its own storage, so enter the pairs or import the file there and not in Safari.
 3. Turn on airplane mode and open it once more to be sure.
 
-A new version comes in after the app has been closed for a moment and opened again. It never changes while the app is open.
+With a connection, the app brings itself up to date when it's opened. It never changes while someone uses it.
 
 ## Rules worth knowing
 
@@ -104,4 +106,4 @@ A new version comes in after the app has been closed for a moment and opened aga
 - `src/ui` holds the screens, saving, live scores, QR codes, backup files and the wake lock.
 - `server` holds the backend. It keeps one copy of each tournament and a version number, and `src/core/live.ts` combines what the phones changed.
 - `src/core/compact.ts` packs the scores for a QR code. A phone with an older app can't read a changed format, so raise its version with it.
-- `src/sw.js` is the service worker. The build fills in its file list, in `vite.config.ts`.
+- `src/sw.js` is the service worker. The build fills in its file list, in `vite.config.ts`. `src/ui/offline.ts` decides when a new version shows.

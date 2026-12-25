@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { MenuButton, type Action } from './dialog';
 import { exportBackup, saveFile } from './files';
 import { useConnection } from './live';
+import { useOfflineStatus } from './offline';
 import { dismissUnreadable, useAppState } from './store';
 
 function Alerts() {
@@ -33,6 +34,14 @@ function LiveStatus() {
   const connection = useConnection();
   return <span class={`live-status ${connection}`} role="status">{STATUS[connection]}</span>;
 }
+
+const OFFLINE_TEXT = {
+  ready: 'Ready to use without a connection.',
+  saving: 'Getting ready to work without a connection…',
+  unavailable: "This browser can't keep the app for use without a connection.",
+};
+
+export const OfflineNote = () => <p class="footnote">{OFFLINE_TEXT[useOfflineStatus()]}</p>;
 
 export function Page({ title, menu, children }: { title: string; menu?: Action[]; children: ComponentChildren }) {
   const { live } = useAppState();

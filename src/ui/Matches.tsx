@@ -5,7 +5,7 @@ import { allMatches, boardOf, dayPlan, pairName, statusOf, type Busy, type Entra
 import type { Side, Tournament } from '../core/types';
 import { Icon } from './Icon';
 import { pickFiles } from './importFiles';
-import { askToJoin, liveAvailable } from './live';
+import { askToJoin, keepScore, liveAvailable } from './live';
 import { manualWays, syncNearby } from './nearby';
 import { Page } from './Page';
 import { go, openMatch } from './route';
@@ -129,7 +129,10 @@ export function Matches({ t }: { t: Tournament }) {
 
       {now.length > 0 && (
         <section>
-          <h2 class="section-title">On court</h2>
+          <h2 class="section-title">
+            On court
+            {watching && <button type="button" class="button plain" onClick={keepScore}>Keep score</button>}
+          </h2>
           <div class="court-cards">
             {now.map(({ match, busy }) => (
               <CourtCard key={match.id} t={t} match={match} busy={busy} canStart={!watching} />

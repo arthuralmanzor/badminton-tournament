@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openThenGoOffline } from './server';
+import { newTournament, openThenGoOffline } from './server';
 
 const half = (page: Page, pair: string) => page.getByRole('button', { name: `Point for ${pair},` });
 const sides = (page: Page) => page.locator('.half-name').allTextContents();
@@ -41,6 +41,7 @@ test('plays a full 8-pair tournament offline, with a reload midway', async ({ pa
   expect(await page.evaluate(() => fetch('./anything').then(() => 'online', () => 'offline'))).toBe('offline');
   await page.reload();
 
+  await newTournament(page);
   await page.getByLabel('Pair 1 name').fill('Ana & Ben');
   await page.getByText('Draw', { exact: true }).click();
   await page.getByText('Seeded by list order').click();

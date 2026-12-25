@@ -1,5 +1,6 @@
 import { expect as baseExpect, test, type Browser, type Page } from '@playwright/test';
 import { preview } from 'vite';
+import { newTournament } from './server';
 
 // A change can take one round of asking, which is 4 seconds.
 const expect = baseExpect.configure({ timeout: 12_000 });
@@ -30,16 +31,40 @@ async function reconnect(page: Page) {
   await page.context().setOffline(false);
 }
 
+const PASSCODE = '2468';
+
+async function enterPasscode(page: Page, pass = PASSCODE) {
+  await dialog(page).getByLabel('Passcode').fill(pass);
+  await dialog(page).getByRole('button', { name: 'Keep score' }).click();
+}
+
+/** Opens the link that everyone gets, and keeps score with the passcode. */
+async function joinToScore(page: Page, link: string) {
+  await page.goto(link);
+  await page.getByRole('button', { name: 'Keep score' }).click();
+  await enterPasscode(page);
+  await expect(page.getByRole('button', { name: 'More' })).toBeVisible();
+}
+
+const scoringCode = (page: Page) => page.evaluate(() => JSON.parse(localStorage['badminton-tournament']).live.code as string);
+
+/** Returns the code in the link for everyone. */
 async function drawAndGoLive(page: Page, url: string): Promise<string> {
   await page.goto(url);
   await page.getByText('Ready to use without a connection.').waitFor();
+  await newTournament(page);
   await page.getByText('Draw', { exact: true }).click();
   await page.getByText('Seeded by list order').click();
   await page.getByRole('button', { name: 'Make the draw' }).click();
   await tab(page, 'Setup');
   await page.getByText('Live scores', { exact: true }).click();
   await page.getByRole('button', { name: 'Go live' }).click();
+  await expect(dialog(page).getByLabel('Passcode')).toHaveValue(/^\d{6}$/);
+  await dialog(page).getByLabel('Passcode').fill(PASSCODE);
+  await dialog(page).getByRole('button', { name: 'Go live' }).click();
   const code = await page.locator('.code').first().textContent();
+  expect(code).toMatch(/^.{4}-.{4}$/);
+  await expect(page.locator('.code').nth(1)).toHaveText(PASSCODE);
   await expect(status(page)).toHaveText('Live');
   await tab(page, 'Matches');
   return code!;
@@ -59,7 +84,7 @@ test('two phones keep score live, also through a lost connection', async ({ page
   const server = await serve(4499);
   const ben = await newPhone(browser);
   const code = await drawAndGoLive(ana, server.url);
-  await ben.goto(`${server.url}#/join/${code}`);
+  await joinToScore(ben, `${server.url}#/join/${code}`);
   await expect(ben.locator('[data-match]:not(:disabled)')).toHaveCount(12);
   await expect(status(ben)).toHaveText('Live');
   const ids = await ben.locator('[data-match]:not(:disabled)').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!));
@@ -160,18 +185,14 @@ test('two phones keep score live, also through a lost connection', async ({ page
   await server.close();
 });
 
-test('someone with the code for watching sees every score and can change nothing', async ({ page: ana, browser }) => {
+test('the link only lets people watch, until they enter the passcode', async ({ page: ana, browser }) => {
   const server = await serve(4799);
-  await drawAndGoLive(ana, server.url);
-  await tab(ana, 'Setup');
-  await ana.getByText('Live scores', { exact: true }).click();
-  const watch = await ana.locator('.code').nth(1).textContent();
-  expect(watch).toMatch(/^.{4}-.{4}$/);
-  await tab(ana, 'Matches');
+  const code = await drawAndGoLive(ana, server.url);
+  const link = `${server.url}#/join/${code}`;
   const first = await ana.locator('[data-match]').first().getAttribute('data-match');
 
   const fan = await newPhone(browser);
-  await fan.goto(`${server.url}#/join/${watch}`);
+  await fan.goto(link);
   await expect(status(fan)).toHaveText('Live');
   await expect(fan.getByRole('button', { name: 'More' })).toHaveCount(0);
   await expect(fan.getByText('Start', { exact: true })).toHaveCount(0);
@@ -180,43 +201,70 @@ test('someone with the code for watching sees every score and can change nothing
   for (const side of ['a', 'b', 'a']) await ana.locator(`[data-side=${side}]`).click();
   await fan.locator(`[data-match="${first}"]`).click();
   await expect(scores(fan)).toHaveText(['2', '1'], { timeout: 20_000 });
-  await expect(fan.getByText('Watching only')).toBeVisible();
   for (const side of ['a', 'b']) await expect(fan.locator(`[data-side=${side}]`)).toBeDisabled();
   for (const name of ['Undo', 'Swap sides', 'Match options', 'Take over']) await expect(fan.getByRole('button', { name })).toHaveCount(0);
-  await fan.getByRole('button', { name: 'Back to matches' }).click();
 
-  await tab(fan, 'Setup');
-  await expect(fan.locator('input')).toHaveCount(1);
   await fan.reload();
-  await expect(fan.getByRole('heading', { name: 'Watching only' })).toBeVisible();
+  await fan.getByRole('button', { name: 'Only watching. Keep score?' }).click();
+  await enterPasscode(fan, '12');
+  await expect(dialog(fan)).toContainText('A passcode has 4 to 8 digits.');
+  await enterPasscode(fan, '1111');
+  await expect(dialog(fan)).toContainText('That passcode is wrong.');
+  await loseConnection(fan);
+  await enterPasscode(fan);
+  await expect(dialog(fan)).toContainText("The live scores can't be reached.");
+  await reconnect(fan);
+  await dialog(fan).getByRole('button', { name: 'Cancel' }).click();
+  await expect(fan.locator('[data-side=a]')).toBeDisabled();
+  await fan.getByRole('button', { name: 'Only watching. Keep score?' }).click();
+  await enterPasscode(fan);
+  await fan.getByText('Another phone is scoring. Take over?').click();
+  await fan.locator('[data-side=a]').click();
+  await expect(scores(ana)).toHaveText(['3', '1']);
 
-  // A phone that keeps score stays one when it opens the link for watching.
-  await ana.goto(`${server.url}#/join/${watch}`);
+  // A phone that keeps score stays one when it opens the link, and can change the passcode.
+  await ana.goto(link);
   await expect(status(ana)).toHaveText('Live');
   await expect(dialog(ana)).toHaveCount(0);
   await expect(ana.getByRole('button', { name: 'More' })).toBeVisible();
+  await tab(ana, 'Setup');
+  await ana.getByText('Live scores', { exact: true }).click();
+  await ana.getByRole('button', { name: 'Change the passcode' }).click();
+  await dialog(ana).getByLabel('New passcode').fill('13579');
+  await dialog(ana).getByRole('button', { name: 'Change' }).click();
+  await expect(ana.locator('.code').nth(1)).toHaveText('13579');
+  await fan.getByRole('button', { name: 'Back to matches' }).click();
+  await tab(fan, 'Setup');
+  await fan.getByText('Live scores', { exact: true }).click();
+  await expect(fan.locator('.code').nth(1)).toHaveText('13579');
 
-  // With the other code, the one who watched can keep score.
-  const code = await ana.evaluate(() => JSON.parse(localStorage['badminton-tournament']).live.code);
-  await fan.getByRole('button', { name: 'Join to keep score' }).click();
-  await dialog(fan).getByLabel('Link or code').fill(code);
-  await dialog(fan).getByRole('button', { name: 'Join' }).click();
-  await expect(fan.getByRole('button', { name: 'More' })).toBeVisible();
-  await expect(points(fan, first!)).toHaveText(['2', '1']);
+  const other = await newPhone(browser);
+  await other.goto(link);
+  await tab(other, 'Setup');
+  await expect(other.getByRole('heading', { name: 'Watching only' })).toBeVisible();
+  await other.getByRole('button', { name: 'Keep score' }).click();
+  await enterPasscode(other);
+  await expect(dialog(other)).toContainText('That passcode is wrong.');
+  await dialog(other).getByRole('button', { name: 'Cancel' }).click();
+  await other.getByRole('button', { name: 'Stop watching' }).click();
+  await expect(other.getByRole('button', { name: 'Join a tournament' })).toBeVisible();
+  await other.reload();
+  await expect(other.getByRole('button', { name: 'New tournament' })).toBeVisible();
   await server.close();
 });
 
 test('joining asks before it replaces scores, and leaving keeps them', async ({ page: ana, browser }) => {
   const server = await serve(4599);
   const code = await drawAndGoLive(ana, server.url);
-  const first = await ana.locator('[data-match]').first().getAttribute('data-match');
-  await addFinished(ana, first!, 21, 10);
+  await expect(ana.locator('[data-match]:not(:disabled)')).toHaveCount(12);
+  const [first, second, third] = await ana.locator('[data-match]').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.match!)) as [string, string, string];
+  await addFinished(ana, first, 21, 10);
 
   const cleo = await newPhone(browser);
   await cleo.goto(server.url);
   await cleo.getByText('Ready to use without a connection.').waitFor();
   const join = async (text: string) => {
-    await cleo.getByRole('button', { name: 'Join live scores' }).click();
+    await cleo.getByRole('button', { name: 'Join a tournament' }).click();
     await dialog(cleo).getByLabel('Link or code').fill(text);
     await dialog(cleo).getByRole('button', { name: 'Join' }).click();
   };
@@ -224,7 +272,7 @@ test('joining asks before it replaces scores, and leaving keeps them', async ({ 
   await join('ABCD');
   await expect(dialog(cleo)).toContainText("That code isn't complete");
   await dismiss();
-  await join('0000-0000-0000');
+  await join('0000-0000');
   await expect(dialog(cleo)).toContainText('No tournament has this code');
   await dismiss();
   await loseConnection(cleo);
@@ -233,6 +281,7 @@ test('joining asks before it replaces scores, and leaving keeps them', async ({ 
   await dismiss();
   await reconnect(cleo);
 
+  await newTournament(cleo);
   await cleo.getByRole('button', { name: 'Make the draw' }).click();
   const own = await cleo.locator('[data-match]').first().getAttribute('data-match');
   await addFinished(cleo, own!, 21, 2);
@@ -244,18 +293,33 @@ test('joining asks before it replaces scores, and leaving keeps them', async ({ 
   await expect(status(cleo)).toHaveCount(0);
   await cleo.goto(link);
   await dialog(cleo).getByRole('button', { name: 'Join' }).click();
-  await expect(points(cleo, first!)).toHaveText(['21', '10']);
+  await expect(points(cleo, first)).toHaveText(['21', '10']);
   await expect(status(cleo)).toHaveText('Live');
+  await cleo.getByRole('button', { name: 'Keep score' }).click();
+  await enterPasscode(cleo);
 
   await tab(cleo, 'Setup');
   await cleo.getByText('Live scores', { exact: true }).click();
   await cleo.getByRole('button', { name: 'Leave live scores' }).click();
   await expect(status(cleo)).toHaveCount(0);
   await tab(cleo, 'Matches');
-  await expect(points(cleo, first!)).toHaveText(['21', '10']);
+  await expect(points(cleo, first)).toHaveText(['21', '10']);
   await cleo.getByText('Finished', { exact: true }).click();
   await cleo.locator(`[data-match="${first}"]`).click();
   await expect(cleo.getByText('Scored on another phone.')).toHaveCount(0);
+
+  // Back in with the same matches, the scores from the time without the others go to them.
+  await cleo.goto(server.url);
+  await addFinished(cleo, second, 21, 5);
+  await addFinished(ana, third, 6, 21);
+  await cleo.goto(link);
+  await expect(dialog(cleo)).toContainText('This phone already has these matches.');
+  await dialog(cleo).getByRole('button', { name: 'Only watch' }).click();
+  await expect(dialog(cleo)).toContainText('It replaces everything on this phone, with 2 scores.');
+  await dialog(cleo).getByRole('button', { name: 'Cancel' }).click();
+  await cleo.goto(link);
+  await enterPasscode(cleo);
+  for (const page of [ana, cleo]) await expect(page.getByText('3 of 16 played')).toBeVisible();
 
   // The backend forgot this tournament.
   await ana.evaluate(() => {
@@ -265,7 +329,7 @@ test('joining asks before it replaces scores, and leaving keeps them', async ({ 
   });
   await ana.reload();
   await expect(status(ana)).toHaveText('Not live');
-  await expect(points(ana, first!)).toHaveText(['21', '10']);
+  await expect(points(ana, first)).toHaveText(['21', '10']);
   await server.close();
 });
 
@@ -280,7 +344,9 @@ const answerAtOnce = (page: Page, answers: { status: number; body?: string }[]) 
 
 test('shows an answer that comes before the screen is ready', async ({ page: ana, browser }) => {
   const server = await serve(4600);
-  const code = await drawAndGoLive(ana, server.url);
+  await drawAndGoLive(ana, server.url);
+  // Links from before there was a passcode have this code in them, and still work.
+  const code = await scoringCode(ana);
   const first = await ana.locator('[data-match]').first().getAttribute('data-match');
   await ana.goto('about:blank');
 
@@ -289,7 +355,7 @@ test('shows an answer that comes before the screen is ready', async ({ page: ana
   await expect(status(ben)).toHaveText('Live');
   await addFinished(ben, first!, 21, 10);
   const ask = async () => {
-    const response = await ben.request.post('http://localhost:8787/', { data: JSON.stringify({ code: code.replaceAll('-', ''), rev: 0 }), headers: { 'Content-Type': 'text/plain' } });
+    const response = await ben.request.post('http://localhost:8787/', { data: JSON.stringify({ code, rev: 0 }), headers: { 'Content-Type': 'text/plain' } });
     return response.text();
   };
   await expect.poll(ask).toContain('21');

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openThenGoOffline } from './server';
+import { newTournament, openThenGoOffline } from './server';
 
 const scores = (page: Page) => page.locator('.half-score').allTextContents();
 
@@ -10,6 +10,7 @@ async function box(page: Page, selector: string) {
 
 test('turns the court to landscape on a phone held upright, and back', async ({ page }) => {
   await openThenGoOffline(4399, [page]);
+  await newTournament(page);
   await page.getByRole('button', { name: 'Make the draw' }).click();
   await page.locator('[data-match]').first().click();
   const { width, height } = page.viewportSize()!;

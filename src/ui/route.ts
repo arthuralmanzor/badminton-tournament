@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 
-export type View = 'matches' | 'standings' | 'setup';
+export type View = 'start' | 'matches' | 'standings' | 'setup';
 export type Route = { view: View } | { view: 'score'; match: string } | { view: 'join' | 'sync'; code: string };
 
 function read(): Route | null {
@@ -13,6 +13,11 @@ function read(): Route | null {
 
 export const go = (view: View) => {
   location.hash = `#/${view}`;
+};
+
+/** Back to what the app opens with. */
+export const goToStart = () => {
+  location.hash = '';
 };
 
 let openedFromList = false;
@@ -31,7 +36,8 @@ export function closeMatch() {
 
 export function useRoute(fallback: View): Route {
   const [route, setRoute] = useState(read);
-  useEffect(() => {
+  // Not useEffect, which starts a moment later and misses a link opened right as the app loads.
+  useLayoutEffect(() => {
     const listener = () => setRoute(read());
     window.addEventListener('hashchange', listener);
     return () => window.removeEventListener('hashchange', listener);

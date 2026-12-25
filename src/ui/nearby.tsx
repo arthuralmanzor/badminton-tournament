@@ -127,7 +127,7 @@ export async function syncNearby() {
 
 /** For a code read by the phone's own camera, which opens the app with the scores in the link. */
 export async function syncFromLink(code: string) {
-  if (onlyWatches(currentLive())) return void (await tell("These scores can't be added", 'This phone only watches.'));
+  if (onlyWatches(currentLive())) return void (await tell("These scores can't be added", 'This phone only watches. Tap Keep score and enter the passcode first.'));
   if (!current().draw) {
     return void (await tell(
       "This tournament isn't here",

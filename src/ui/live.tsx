@@ -5,7 +5,8 @@ import { sameDraw, type Choice } from '../core/merge';
 import { newTournament, scoredCount } from '../core/tournament';
 import { ConflictForm } from './ConflictForm';
 import { ask, Modal, openDialog, tell } from './dialog';
-import { go } from './route';
+import { PasscodeForm } from './PasscodeForm';
+import { go, goToStart } from './route';
 import { commit, current, currentLive, subscribe } from './store';
 import { useUpdates } from './useUpdates';
 
@@ -53,19 +54,30 @@ interface Answer {
   saved: boolean;
   /** Only there when the phone's version isn't the latest. */
   doc?: string;
-  /** The code for watching, for phones that keep score. */
-  watch?: string;
+  /** The code for watching and the passcode, for phones that keep score. */
+  watch?: string | null;
+  pass?: string | null;
 }
 
-/** Null when there's no tournament with this code. Fails when the backend can't be reached. */
-async function call(code: string, rev: number, doc?: string): Promise<Answer | null> {
+interface Request {
+  code: string;
+  rev: number;
+  doc?: string;
+  pass?: string;
+}
+
+const post = (request: Request) =>
   // Sent as plain text, because a browser asks permission first for anything else, at twice the wait.
-  const response = await fetch(SERVER, {
+  fetch(SERVER, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ code, rev, doc }),
+    body: JSON.stringify(request),
     signal: AbortSignal.timeout(PATIENCE),
   });
+
+/** Null when there's no tournament with this code. Fails when the backend can't be reached. */
+async function call(request: Request): Promise<Answer | null> {
+  const response = await post(request);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`The backend answered ${response.status}.`);
   return response.json();
@@ -106,22 +118,30 @@ async function takeIn(rev: number, doc: string) {
   }
 }
 
-const unsent = ({ base }: Live) => base !== null && changedItems(base, current()).length > 0;
+const scoresUnsent = ({ base }: Live) => base !== null && changedItems(base, current()).length > 0;
+const unsent = (live: Live) => live.newPass !== null || scoresUnsent(live);
+
+/** Keeps what the backend tells only the phones that keep score. */
+function keepCodes({ watch = null, pass = null }: Answer, sentPass: string | null) {
+  const live = currentLive()!;
+  const newPass = live.newPass === sentPass ? null : live.newPass;
+  if (watch !== live.watch || pass !== live.pass || newPass !== live.newPass) commit(current(), { ...live, watch, pass, newPass });
+}
 
 /** One exchange with the backend. True when there is more to send right away. */
 async function exchange(): Promise<boolean> {
   const live = currentLive();
   if (!live) return false;
-  const { code, rev, base } = live;
+  const { code, rev, base, newPass } = live;
   const sent = current();
-  const shared = base && unsent(live) ? share({ ...live, base }, sent) : null;
-  const answer = await call(code, rev, shared ? writeShared(shared, new Date()) : undefined);
+  const shared = base && scoresUnsent(live) ? share({ ...live, base }, sent) : null;
+  const answer = await call({ code, rev, doc: shared ? writeShared(shared, new Date()) : undefined, pass: newPass ?? undefined });
   if (currentLive()?.code !== code) return currentLive() !== null;
   if (!answer) {
     setConnection('gone');
     return false;
   }
-  if (answer.watch && answer.watch !== live.watch) commit(current(), { ...currentLive()!, watch: answer.watch });
+  keepCodes(answer, newPass);
   if (shared && answer.saved) {
     commit(current(), { ...currentLive()!, rev: answer.rev, base: sent, by: shared.by });
     setConnection('live');
@@ -154,30 +174,110 @@ async function sync() {
   }
 }
 
-function start(live: Pick<Live, 'code' | 'rev' | 'base'>, tournament = current()) {
+function start(live: Pick<Live, 'code' | 'rev' | 'base'> & Partial<Live>, tournament = current()) {
   connection = 'connecting';
-  commit(tournament, { ...live, watch: null, me: random(SCORE_LENGTH), by: {} });
+  commit(tournament, { watch: null, pass: null, newPass: null, me: random(SCORE_LENGTH), by: {}, ...live });
   void sync();
 }
 
 const random = (length: number) => makeCode(crypto.getRandomValues(new Uint8Array(length)));
 
+const randomPasscode = () => String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, '0');
+
 /** Shares this phone's tournament under a new code. Without a connection it goes out later. */
-export const goLive = () => start({ code: random(SCORE_LENGTH), rev: 0, base: newTournament() });
+export const goLive = () =>
+  openDialog<void>((done) => (
+    <PasscodeForm
+      title="Go live"
+      text="Everyone with the link can watch. Only people with this passcode can keep score."
+      label="Passcode, 4 to 8 digits"
+      first={randomPasscode()}
+      confirm="Go live"
+      onSubmit={(newPass) => {
+        done();
+        start({ code: random(SCORE_LENGTH), rev: 0, base: newTournament(), newPass });
+        return null;
+      }}
+      onCancel={done}
+    />
+  ));
+
+export const changePasscode = () =>
+  openDialog<void>((done) => (
+    <PasscodeForm
+      title="Change the passcode"
+      text="Phones that already keep score go on without it."
+      label="New passcode, 4 to 8 digits"
+      confirm="Change"
+      onSubmit={(newPass) => {
+        done();
+        const live = currentLive();
+        if (live) commit(current(), { ...live, newPass });
+        return null;
+      }}
+      onCancel={done}
+    />
+  ));
 
 /** Stops on this phone only. The scores stay here, and the others go on. */
 export const leaveLive = () => commit(current(), null);
 
+/** What a phone only watched isn't its own, so nothing of it stays. */
+export function stopWatching() {
+  commit(newTournament(), null);
+  goToStart();
+}
+
+const NOT_REACHED = "The live scores can't be reached. Try again once this phone has a connection.";
+const REFUSED: Record<number, string> = {
+  403: 'That passcode is wrong.',
+  404: 'These live scores have ended.',
+  409: 'There is no passcode yet. Someone who keeps score can set one in Setup.',
+  429: 'Too many wrong tries. Try again in 10 minutes.',
+};
+
+type Unlocked = Pick<Live, 'code' | 'pass'>;
+
+/** Trades the passcode for the code to keep score. Null when the person didn't go through with it. */
+const askPasscode = (watch: string, text: string, cancel?: string) =>
+  openDialog<Unlocked | null>((done) => (
+    <PasscodeForm
+      title="Keep score"
+      text={text}
+      label="Passcode"
+      confirm="Keep score"
+      cancel={cancel}
+      onSubmit={async (pass) => {
+        const response = await post({ code: watch, rev: 0, pass }).catch(() => null);
+        if (!response?.ok) return (response && REFUSED[response.status]) ?? NOT_REACHED;
+        done(await response.json());
+        return null;
+      }}
+      onCancel={() => done(null)}
+    />
+  ));
+
+/** For someone who watches and has the passcode. */
+export async function keepScore() {
+  const watch = currentLive()?.code;
+  if (!watch) return;
+  const unlocked = await askPasscode(watch, 'Ask whoever runs the tournament for the passcode.');
+  const live = currentLive();
+  if (!unlocked || live?.code !== watch) return;
+  commit(current(), { ...live, ...unlocked, watch });
+  void sync();
+}
+
 export async function joinLive(text: string): Promise<void> {
   if (!liveAvailable) return;
   const code = readCode(text);
-  if (!code) return void (await tell("That code isn't complete", 'A code has 12 letters and numbers, like 7KQ2-M4XD-9TBA. A code for watching has 8.'));
+  if (!code) return void (await tell("That code isn't complete", 'A code has 8 letters and numbers, like 7KQ2-M4XD.'));
   const before = currentLive();
   // A phone that keeps score already sees everything the code for watching shows.
   if (before?.code === code || before?.watch === code) return go('matches');
   let answer: Answer | null;
   try {
-    answer = await call(code, 0);
+    answer = await call({ code, rev: 0 });
   } catch {
     return void (await tell("The live scores can't be reached", 'Joining needs a connection. Try again once this phone has one. Nothing on it has changed.'));
   }
@@ -190,15 +290,20 @@ export async function joinLive(text: string): Promise<void> {
   const theirs = shared.value.tournament;
   // What a phone only watched isn't its own, so there's nothing to lose.
   const own = !onlyWatches(before);
-  if (own && here.draw && (watch || !sameDraw(here, theirs))) {
-    const count = scoredCount(here);
+  const count = scoredCount(here);
+  const alike = own && here.draw !== null && sameDraw(here, theirs);
+  if (alike && watch) {
+    const unlocked = await askPasscode(code, 'This phone already has these matches. With the passcode, its scores go to the other phones too.', 'Only watch');
+    if (unlocked) {
+      start({ ...unlocked, watch: code, rev: 0, base: null }, current());
+      return go('matches');
+    }
+  }
+  if (own && here.draw && (alike ? watch && count > 0 : true)) {
     const yes = await ask({
-      title: watch ? 'Only watch from now on?' : 'Join this tournament?',
-      body: [
-        `It replaces everything on this phone${count > 0 ? `, with ${count === 1 ? '1 score' : `${count} scores`}. Export a backup first if you may need them` : ''}.`,
-        watch && "This phone then can't change scores.",
-      ].filter(Boolean).join(' '),
-      confirm: watch ? 'Watch' : 'Join',
+      title: 'Join this tournament?',
+      body: `It replaces everything on this phone${count > 0 ? `, with ${count === 1 ? '1 score' : `${count} scores`}. Export a backup first if you may need them` : ''}.`,
+      confirm: 'Join',
       danger: count > 0,
     });
     if (!yes) return;
@@ -242,12 +347,12 @@ function JoinForm({ onDone }: { onDone: (text: string | null) => void }) {
   );
 }
 
-export async function shareLink(code: string, title: string) {
+export async function shareLink(code: string) {
   const url = `${location.origin}${location.pathname}#/join/${code}`;
   try {
-    if (navigator.share) return await navigator.share({ title, url });
+    if (navigator.share) return await navigator.share({ title: 'Badminton live scores', url });
     await navigator.clipboard.writeText(url);
-    await tell('Link copied', 'Paste it in a message to the people it is for.');
+    await tell('Link copied', 'Paste it in a message to everyone.');
   } catch (error) {
     // AbortError means the share sheet was closed without picking anything.
     if ((error as Error).name !== 'AbortError') await tell('Send this link', url);

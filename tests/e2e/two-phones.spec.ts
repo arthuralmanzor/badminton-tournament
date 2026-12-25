@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openThenGoOffline } from './server';
+import { newTournament, openThenGoOffline } from './server';
 
 const tab = (page: Page, name: string) => page.getByRole('link', { name }).click();
 const dialog = (page: Page) => page.getByRole('dialog');
@@ -43,6 +43,7 @@ async function expectImported(page: Page, text: string) {
 test('two phones score one tournament offline and put it together', async ({ page: ana, browser }) => {
   const ben = await (await browser.newContext()).newPage();
   await openThenGoOffline(4299, [ana, ben]);
+  for (const page of [ana, ben]) await newTournament(page);
 
   // Ana makes the draw. Ben gets it from her file.
   await ana.getByText('Draw', { exact: true }).click();

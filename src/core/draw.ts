@@ -9,6 +9,10 @@ export const pairCount = ({ partners, players, pairs }: Config) =>
 export const namePairs = (pairs: Pair[], players: Player[]): Pair[] =>
   pairs.map(({ id }, i) => ({ id, name: `${players[2 * i]?.name} & ${players[2 * i + 1]?.name}` }));
 
+/** Who plays with whom in each place of the draw, whatever they're called. Empty for fixed pairs. */
+export const pairing = ({ partners, players, pairs }: Config) =>
+  partners === 'fixed' ? '' : pairs.map((_, i) => players.slice(2 * i, 2 * i + 2).map(({ id }) => id).sort().join('+')).join();
+
 /** Gives every player a partner. Fixed pairs stay as they are. */
 export function drawPartners(config: Config, random: Random): Config {
   if (config.partners === 'fixed') return config;

@@ -1,15 +1,19 @@
 import { describe, expect, test } from 'vitest';
 import { makeBackup, readBackup } from '../../src/core/backup';
+import { packScores, unpackScores } from '../../src/core/compact';
 import { combine } from '../../src/core/live';
+import { mergeScores } from '../../src/core/merge';
 import { seededRandom } from '../../src/core/random';
 import {
   addPlayer,
   changeFormat,
+  changePairs,
   changePartners,
   drawPairs,
   drawProblem,
   newTournament,
   pairName,
+  pairsWithScores,
   removeDraw,
   removePlayer,
   renamePair,
@@ -133,6 +137,83 @@ describe('random partners', () => {
     expect(left).toEqual([]);
     expect(tournament.config).toEqual(mine.config);
     expect(scoredCount(tournament)).toBe(1);
+  });
+});
+
+/** Swaps the players in two places, counted from 0. */
+function swapped(t: Tournament, x: number, y: number): Tournament {
+  const order = t.config.players.map(({ id }) => id);
+  [order[x], order[y]] = [order[y]!, order[x]!];
+  return must(changePairs(t, order));
+}
+
+describe('pairs changed by hand', () => {
+  test('two players swap, and everything else stays', () => {
+    const drawn = drawnWith(14);
+    const t = win(drawn, drawn.draw!.matches[0]!.id, 'a');
+    const changed = swapped(t, 1, 4);
+    const [before, after] = [inPairs(t), inPairs(changed)];
+    expect(after[0]).toEqual([before[0]![0], before[2]![0]]);
+    expect(after[2]).toEqual([before[0]![1], before[2]![1]]);
+    expect(after.filter((_, i) => i !== 0 && i !== 2)).toEqual(before.filter((_, i) => i !== 0 && i !== 2));
+    expect({ draw: changed.draw, plays: changed.plays }).toEqual({ draw: t.draw, plays: t.plays });
+    expect(must(readBackup(makeBackup(changed, new Date(0)))).tournament).toEqual(changed);
+    expect(swapped(changed, 1, 4)).toEqual(t);
+  });
+
+  test('says which pairs have scores', () => {
+    const t = drawnWith();
+    const { id, a, b } = t.draw!.matches[0]!;
+    expect(pairsWithScores(t).size).toBe(0);
+    expect([...pairsWithScores(win(t, id, 'b'))].sort()).toEqual([a, b].sort());
+  });
+
+  test('needs a random draw, and every player exactly once', () => {
+    const t = drawnWith(8);
+    const order = t.config.players.map(({ id }) => id);
+    const fixed = drawPairs(newTournament(), seededRandom(1));
+    for (const result of [
+      changePairs(t, order.slice(2)),
+      changePairs(t, [...order.slice(1), order[1]!]),
+      changePairs(t, [...order.slice(1), 'n99']),
+      changePairs(t, [...order, order[0]!]),
+      changePairs(removeDraw(t), order),
+      changePairs(fixed, []),
+    ]) {
+      expect(errorOf(result)).toBe('The players or the draw have changed.');
+    }
+  });
+
+  test('on one phone, and a score on another, both stay', () => {
+    const base = drawnWith();
+    const mine = swapped(base, 0, 5);
+    const { tournament, left } = combine(base, mine, win(base, base.draw!.matches[0]!.id, 'a'), () => false);
+    expect(left).toEqual([]);
+    expect(tournament.config).toEqual(mine.config);
+    expect(scoredCount(tournament)).toBe(1);
+  });
+
+  test('phones with other pairs take no scores from each other', () => {
+    const here = drawnWith();
+    const there = win(swapped(here, 0, 5), here.draw!.matches[0]!.id, 'a');
+    expect(errorOf(mergeScores(here, there))).toMatch('paired differently');
+    expect(errorOf(unpackScores(packScores(there), here))).toMatch('paired differently');
+    const same = swapped(here, 0, 5);
+    expect(scoredCount(must(mergeScores(same, there)).tournament)).toBe(1);
+    expect(must(unpackScores(packScores(there), same)).plays).toEqual(there.plays);
+    // Who comes first in a pair makes no difference, and neither does a new name.
+    const renamed = must(renamePlayer(swapped(here, 0, 1), here.config.players[0]!.id, 'Ana'));
+    expect(must(unpackScores(packScores(renamed), here)).plays).toEqual({});
+    expect(errorOf(unpackScores(packScores(drawnWith(16, 2)), here))).toBe('The other phone has a different draw.');
+  });
+
+  test('a QR code from before the pairs could change asks for an update', () => {
+    const t = drawnWith();
+    const bytes = [...atob(packScores(t).replace(/-/g, '+').replace(/_/g, '/'))].map((letter) => letter.charCodeAt(0));
+    const mark = (list: number[]) => list.reduce((hash, byte) => Math.imul(hash ^ byte, 0x01000193), 0x811c9dc5);
+    const old = [1, ...bytes.slice(1, -2)];
+    const code = btoa(String.fromCharCode(...old, (mark(old) >>> 8) & 255, mark(old) & 255)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    expect(errorOf(unpackScores(code, t))).toMatch('older version');
   });
 });
 

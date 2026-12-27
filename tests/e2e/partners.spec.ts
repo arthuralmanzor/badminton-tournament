@@ -63,6 +63,59 @@ test('draws random partners, and gives the players back when the draw is removed
   expect(names.sort()).toEqual([...PLAYERS.filter((name) => name !== gone), 'Iris'].sort());
 });
 
+test('changes the pairs by hand after the draw, and keeps the scores', async ({ page }) => {
+  await openThenGoOffline(4296, [page]);
+  await newTournament(page);
+  await page.getByText('Random', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Make the draw' }).click();
+  // One point in the first match, so its pairs have a score.
+  const card = page.locator('.court-card').first();
+  const names = async () => (await card.locator('.name').allTextContents()).map((name) => name.split(' & ') as [string, string]);
+  await expect(card).toBeVisible();
+  const [[ana, ben], [chloe, dan]] = (await names()) as [[string, string], [string, string]];
+  await card.click();
+  await page.locator('[data-side=a]').click();
+  await page.getByRole('button', { name: 'Back to matches' }).click();
+
+  await page.getByRole('link', { name: 'Setup' }).click();
+  await page.getByText('Pairs', { exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const player = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const save = dialog.getByRole('button', { name: 'Save pairs' });
+  const open = page.getByRole('button', { name: 'Change pairs' });
+
+  await open.click();
+  await expect(save).toBeDisabled();
+  await player(ana).click();
+  await expect(dialog.getByText(`Now tap who swaps with ${ana}.`)).toBeVisible();
+  // A partner has nothing to swap, so that picks the partner instead.
+  await player(ben).click();
+  await expect(player(ben)).toHaveAttribute('aria-pressed', 'true');
+  await player(chloe).click();
+  await expect(dialog.getByText('Those stay, and count for the new partners.')).toBeVisible();
+  // Swapping them back leaves nothing to save.
+  await player(ben).click();
+  await player(chloe).click();
+  await expect(save).toBeDisabled();
+  await player(ben).click();
+  await player(chloe).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('link', { name: 'Matches' }).click();
+  await expect.poll(names).toEqual([[ana, ben], [chloe, dan]]);
+
+  await page.getByRole('link', { name: 'Setup' }).click();
+  await page.getByText('Pairs', { exact: true }).click();
+  await open.click();
+  await player(ben).click();
+  await player(chloe).click();
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('link', { name: 'Matches' }).click();
+  await expect.poll(names).toEqual([[ana, chloe], [ben, dan]]);
+  await expect(card.locator('.points')).toHaveText(['1', '0']);
+});
+
 test('a click selects the whole value, and Tab goes through the names', async ({ page }) => {
   await openThenGoOffline(4297, [page]);
   await newTournament(page);

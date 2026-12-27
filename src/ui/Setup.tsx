@@ -1,9 +1,10 @@
 import type { ComponentChildren, TargetedKeyboardEvent, TargetedMouseEvent } from 'preact';
 import { useId, useState } from 'preact/hooks';
 import { LIMITS } from '../core/config';
-import { groupSizes, pairCount } from '../core/draw';
+import { groupSizes, pairCount, pairing } from '../core/draw';
 import { showCode } from '../core/codes';
 import { onlyWatches } from '../core/live';
+import { sameDraw } from '../core/merge';
 import { fewestSlots, timetable } from '../core/schedule';
 import { formatTime, fromTimeInput, toTimeInput } from '../core/time';
 import {
@@ -15,6 +16,7 @@ import {
   canRemovePlayer,
   changeCourts,
   changeFormat,
+  changePairs,
   changePartners,
   changeRules,
   changeTimes,
@@ -30,15 +32,16 @@ import {
   renamePlayer,
   scoredCount,
 } from '../core/tournament';
-import type { Result, Tournament } from '../core/types';
+import { fail, type Result, type Tournament } from '../core/types';
 import { Choice } from './Choice';
-import { ask } from './dialog';
+import { ask, openDialog, tell } from './dialog';
 import { exportBackup, shareScores } from './files';
 import { Icon, type IconName } from './Icon';
 import { pickFiles, scores } from './importFiles';
 import { askToJoin, changePasscode, goLive, keepScore, leaveLive, liveAvailable, shareLink, stopWatching, useConnection } from './live';
 import { Finish } from './Matches';
 import { OfflineNote, Page } from './Page';
+import { PairsForm } from './PairsForm';
 import { go } from './route';
 import { selectAll } from './selectAll';
 import { currentLive, update, useAppState } from './store';
@@ -226,7 +229,7 @@ function Entries({ t }: { t: Tournament }) {
           options={[{ value: 'fixed', label: 'Fixed' }, { value: 'random', label: 'Random' }]}
           onPick={(value) => apply((now) => changePartners(now, value))}
         />
-        <p class="note">{random ? 'Enter the players. The draw gives everyone a partner for the whole day.' : 'Enter the pairs that play together.'}</p>
+        <p class="note">{random ? 'Enter the players. The draw gives everyone a partner for the whole day, and you can change the pairs afterwards.' : 'Enter the pairs that play together.'}</p>
       </section>
       <section>
         <h2 class="section-title">
@@ -280,6 +283,18 @@ async function remove(t: Tournament) {
   if (yes) update(removeDraw);
 }
 
+/** Lets someone pair the players up by hand after a random draw. */
+async function arrange(t: Tournament) {
+  const order = await openDialog<string[] | null>((done) => <PairsForm t={t} onDone={done} />);
+  if (!order) return;
+  const error = apply((now) =>
+    sameDraw(now, t) && pairing(now.config) === pairing(t.config)
+      ? changePairs(now, order)
+      : fail('Another phone changed the draw or the pairs in the meantime. Nothing was saved, so look at the pairs again first.'),
+  );
+  if (error) await tell("The pairs didn't change", error);
+}
+
 async function clear(count: number) {
   const yes = await ask({
     title: 'Clear all scores?',
@@ -298,7 +313,11 @@ function DrawRow({ t }: { t: Tournament }) {
     <Row title="Draw" value={`${random || drawMode === 'random' ? 'Random' : 'Seeded'}, ${groupCount === 1 ? '1 group' : `${groupCount} groups`}`}>
       {t.draw ? (
         <>
-          <p class="note">To change {random ? 'who plays' : 'the pairs'} or the groups, remove the draw first.</p>
+          <p class="note">
+            {random
+              ? 'To choose the partners yourself, tap Change pairs under Pairs. To add or remove players, remove the draw first.'
+              : 'To change the pairs or the groups, remove the draw first.'}
+          </p>
           <button type="button" class="button" onClick={() => remove(t)}>Remove draw</button>
           <button type="button" class="button" onClick={() => draw(t)}>Draw again</button>
           {count > 0 && <button type="button" class="button danger" onClick={() => clear(count)}>Clear all scores</button>}
@@ -463,7 +482,14 @@ export function Setup({ t }: { t: Tournament }) {
       <section class="rows">
         {drawn && (
           <Row title="Pairs" value={String(pairCount(config))}>
-            {config.partners === 'random' ? <PlayerList t={t} /> : <PairList t={t} />}
+            {config.partners === 'random' ? (
+              <>
+                <PlayerList t={t} />
+                <button type="button" class="button" onClick={() => arrange(t)}>Change pairs</button>
+              </>
+            ) : (
+              <PairList t={t} />
+            )}
           </Row>
         )}
         <DrawRow t={t} />

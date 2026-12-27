@@ -3,11 +3,15 @@
  * code, and one with fewer squares is read sooner and from further away.
  */
 import { makeBackup, readBackup } from './backup';
+import { pairing } from './draw';
+import { OTHER_PAIRS } from './merge';
 import { hasScore } from './scoring';
 import { allMatches } from './tournament';
 import { fail, ok, type Play, type Result, type Rules, type Tournament } from './types';
 
-const VERSION = 1;
+/** Version 2 is for random partners. It also tells whether both phones have the same pairs. */
+const VERSION = 2;
+const versionFor = ({ config }: Tournament) => (config.partners === 'random' ? 2 : 1);
 const SWAPPED = 1;
 const TYPED = 2;
 const CHANGED_ENDS = 4;
@@ -19,7 +23,10 @@ function fingerprint(bytes: number[]): number[] {
   return [24, 16, 8, 0].map((shift) => (hash >>> shift) & 255);
 }
 
-const drawMark = (id: string) => fingerprint([...id].map((letter) => letter.charCodeAt(0)));
+const markOf = (text: string) => fingerprint([...text].map((letter) => letter.charCodeAt(0)));
+
+/** Two bytes for the draw. The other two cover the pairs as well, which can change after a random draw. */
+const drawMark = ({ draw, config }: Tournament) => [...markOf(draw!.id).slice(0, 2), ...markOf(draw!.id + pairing(config)).slice(2)];
 
 /** At the end of a code, so one that lost or changed a letter on the way is refused. */
 const checksum = (bytes: number[]) => fingerprint(bytes).slice(2);
@@ -43,7 +50,7 @@ function packPlay({ log, changedEndsAfter, swapped, typed }: Play): number[] {
 export function packScores(t: Tournament): string {
   const { group, knockout } = t.config;
   const scored = matchIds(t).flatMap((id, i) => (hasScore(t.plays[id]) ? [i, ...packPlay(t.plays[id]!)] : []));
-  const bytes = [VERSION, ...drawMark(t.draw!.id), group.target, group.changeEndsAt, knockout.target, knockout.changeEndsAt, ...scored];
+  const bytes = [versionFor(t), ...drawMark(t), group.target, group.changeEndsAt, knockout.target, knockout.changeEndsAt, ...scored];
   return btoa(String.fromCharCode(...bytes, ...checksum(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -67,9 +74,13 @@ export function unpackScores(text: string, mine: Tournament): Result<Tournament>
 
   const version = next();
   if (version > VERSION) return fail('The other phone has a newer version of the app. Close the app here and open it again to update it.');
-  if (version !== VERSION) return damaged;
+  if (!(version >= 1)) return damaged;
   const draw = [next(), next(), next(), next()];
-  if (!mine.draw || drawMark(mine.draw.id).some((byte, i) => byte !== draw[i])) return fail('The other phone has a different draw.');
+  const differs = mine.draw ? drawMark(mine).findIndex((byte, i) => byte !== draw[i]) : 0;
+  const random = mine.config.partners === 'random';
+  if (differs !== -1 && (differs < 2 || !random)) return fail('The other phone has a different draw.');
+  if (version < versionFor(mine)) return fail('The other phone has an older version of the app. Close the app there and open it again to update it.');
+  if (differs !== -1) return fail(OTHER_PAIRS);
 
   const rules = (own: Rules): Rules => ({ ...own, target: next(), changeEndsAt: next() });
   const config = { ...mine.config, group: rules(mine.config.group), knockout: rules(mine.config.knockout) };

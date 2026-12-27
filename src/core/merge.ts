@@ -1,3 +1,4 @@
+import { pairing } from './draw';
 import { hasScore, scoreOf } from './scoring';
 import { allMatches, lockedBy, pointsLocked, type Match } from './tournament';
 import { fail, ok, type Config, type Play, type Result, type Rules, type Tournament } from './types';
@@ -36,6 +37,9 @@ export const continues = (earlier: Play, later: Play) =>
 
 const describe = (rules: Rules) => `to ${rules.target} with ends changed at ${rules.changeEndsAt}`;
 
+/** A score belongs to a pair's place in the draw, so both phones need the same two players there. */
+export const OTHER_PAIRS = 'The players are paired differently on the other phone. Under Pairs in Setup, make the pairs the same on both.';
+
 /** This phone's settings, with the other phone's points for a stage that only has scores there. */
 function mergedConfig(mine: Tournament, theirs: Tournament): Result<Config> {
   const config = { ...mine.config };
@@ -54,6 +58,7 @@ function mergedConfig(mine: Tournament, theirs: Tournament): Result<Config> {
 /** Adds the other phone's scores to this one. A score is never removed, only filled in or chosen. */
 export function mergeScores(mine: Tournament, theirs: Tournament, choices: Record<string, Choice> = {}): Result<Merge> {
   if (!sameDraw(mine, theirs)) return fail('They come from a different draw.');
+  if (pairing(mine.config) !== pairing(theirs.config)) return fail(OTHER_PAIRS);
   const config = mergedConfig(mine, theirs);
   if (!config.ok) return config;
 

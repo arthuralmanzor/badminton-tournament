@@ -241,6 +241,16 @@ td:first-child, thead th:first-child { width: 1.75rem; padding-left: 0; }
 .score-field input { flex: none; width: 5rem; min-height: 3.5rem; border: 0; border-radius: 0.75rem; background: var(--fill); font-size: 1.6rem; text-align: center; font-variant-numeric: tabular-nums; }
 .conflicts { display: grid; gap: 1.25rem; margin-top: 1.25rem; }
 .conflicts legend { font-weight: 600; }
+.swap-group { margin-top: 1rem; }
+.swap-group h3 { font-size: 0.95rem; font-weight: 600; color: var(--muted); }
+.swap-group li { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.swap-group .seed { width: 1.25rem; }
+.swap-group button { flex: 1 1 0; min-width: 0; min-height: 3rem; padding: 0.4rem 0.5rem; border: 0; border-radius: 0.75rem; background: var(--fill); line-height: 1.2; overflow-wrap: anywhere; }
+.swap-group .moved { background: #dcefe7; color: var(--green-deep); font-weight: 600; }
+.swap-group [aria-pressed='true'] { background: var(--green); color: #fff; font-weight: 600; }
+.swap-end { position: sticky; bottom: 0; margin: 1rem -1.5rem -1.5rem; padding: 0.25rem 1.5rem 1.25rem; background: #fff; border-top: 1px solid var(--line); }
+.swap-end .modal-actions { margin-top: 0.9rem; }
+.swap-note { font-size: 0.95rem; color: var(--warn); }
 .no-show { margin-top: 0.75rem; }
 .no-show summary { display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 3rem; color: var(--muted); }
 .no-show .button { width: 100%; margin-top: 0.5rem; overflow-wrap: anywhere; }

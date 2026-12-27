@@ -332,6 +332,23 @@ export function renamePlayer(t: Tournament, id: string, name: string): Result<To
   return withConfig(t, { ...t.config, players, pairs });
 }
 
+/**
+ * Pairs the players up by hand after a random draw, two ids at a time in the order of the pairs.
+ * The groups, the schedule and the results belong to a pair's place, so they all stay.
+ */
+export function changePairs(t: Tournament, order: string[]): Result<Tournament> {
+  const { partners, players, pairs } = t.config;
+  const next = order.flatMap((id) => players.find((player) => player.id === id) ?? []);
+  if (!t.draw || partners !== 'random' || order.length !== players.length || new Set(next).size !== players.length) {
+    return fail('The players or the draw have changed.');
+  }
+  return withConfig(t, { ...t.config, players: next, pairs: namePairs(pairs, next) });
+}
+
+/** The pairs that have a score already, also in a match that isn't finished. */
+export const pairsWithScores = (t: Tournament) =>
+  new Set(allMatches(t).flatMap(({ id, a, b }) => (hasScore(t.plays[id]) ? [a.pair!, b.pair!] : [])));
+
 /** "Ana & Ben" becomes two players. A pair that has no two names in it becomes "Player 3" and "Player 4". */
 function playersFrom(pairs: Pair[]): Player[] {
   const names = pairs.flatMap(({ name }) => {

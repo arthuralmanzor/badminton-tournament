@@ -76,7 +76,7 @@ describe('scores in a QR code', () => {
     const code = packScores(played({ pairs: 8 }, 3));
     expect(errorOf(unpackScores(code, drawn({ seed: 2 })))).toBe('The other phone has a different draw.');
     // A newer version may write everything else in another way, except for the check at the end.
-    expect(errorOf(unpackScores('AmBF', drawn()))).toContain('newer version');
+    expect(errorOf(unpackScores('A16y', drawn()))).toContain('newer version');
   });
 
   test('a code with a letter lost, added or changed is refused', () => {

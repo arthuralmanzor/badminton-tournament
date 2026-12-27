@@ -51,7 +51,9 @@ Setup asks for the partners first:
 
 To enter a list quickly, type a name and press Tab or Enter for the next one. Shift and Tab goes back.
 
-A player who can't come can still be replaced after a random draw. Change the name under Pairs in Setup.
+After a random draw, the pairs can still change, for example to even out the skills. Open Pairs in Setup, tap Change pairs, then tap two players to swap them. To move a whole pair to the other group, swap both of its players. The groups, the times and the results stay with the pair's place, so new partners take over a result that's already there.
+
+A player who can't come can be replaced too. Change the name under Pairs in Setup.
 
 ## Scoring a match
 
@@ -90,7 +92,7 @@ A phone that can't scan has other ways, under Can't scan? on that screen and in 
 - Share scores and Import scores, to send a file, for example with AirDrop or Quick Share.
 - The phone's own camera app can read the code too. It opens the scores in the browser, so it helps only when the app is used there and not from the home screen.
 
-Syncing and importing add scores and never delete one, and doing it twice is fine. When two phones have a different score for a match, the app asks which one is right. Names and times stay as they are on the phone that takes the scores in.
+Syncing and importing add scores and never delete one, and doing it twice is fine. When two phones have a different score for a match, the app asks which one is right. Names and times stay as they are on the phone that takes the scores in. After Change pairs, make the same change on the other phone first, or it refuses the scores. Live phones get the new pairs by themselves.
 
 A match is recognised by its draw and its two pairs. The court isn't part of that, because a match can move to another court.
 

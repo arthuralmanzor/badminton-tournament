@@ -212,9 +212,24 @@ describe('what a phone keeps between visits', () => {
     expect(readLive(saved({ live: older }))).toEqual({ ...live, watch: null, pass: null, newPass: null });
   });
 
+  test('an update of the app finds everything an older one saved', () => {
+    const base = playMatch(win(START, FIRST, 'a'), SECOND, { type: 'swap' });
+    const older = (...missing: string[]) => {
+      const file = JSON.parse(saved({ live: { ...live, base } }), (key, value) => (missing.includes(key) ? undefined : value));
+      return JSON.stringify({ ...file, version: 2 });
+    };
+    // Before delays and defaults, and before that without random partners.
+    for (const file of [older('reversed', 'byDefault'), older('reversed', 'byDefault', 'partners', 'players')]) {
+      expect(file).not.toContain('reversed');
+      expect(readLive(file)).toEqual({ ...live, base });
+      expect(must(readBackup(file)).tournament).toEqual(START);
+    }
+  });
+
   test('starts over from the shared copy when it is damaged, instead of sending something wrong', () => {
     const again = { ...live, rev: 0, base: null, by: {} };
-    for (const damage of [{ base: { ...START, plays: { nonsense: {} } } }, { base: null }, { rev: 'x' }]) {
+    const damaged = [{ ...START, plays: { nonsense: {} } }, { ...START, draw: {} }, { ...START, config: null }, {}, 'text', null];
+    for (const damage of [...damaged.map((base) => ({ base })), { rev: 'x' }]) {
       expect(readLive(saved({ live: { ...live, ...damage } }))).toEqual(again);
     }
   });

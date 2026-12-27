@@ -241,3 +241,13 @@ export function readBackup(contents: string): Result<Backup> {
     return { savedAt, tournament: readTournament(file.tournament, version) };
   });
 }
+
+/**
+ * Reads a tournament that was saved inside a file, next to the main one. It has no version of its
+ * own, and an older app may have written it, before there were partners to choose.
+ */
+export const readInner = (value: unknown): Result<Tournament> =>
+  attempt(() => {
+    const { config } = object(value, 'The tournament');
+    return readTournament(value, 'partners' in object(config, 'The setup') ? VERSION : 2);
+  });

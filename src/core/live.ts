@@ -1,4 +1,4 @@
-import { makeBackup, readBackup } from './backup';
+import { makeBackup, readBackup, readInner } from './backup';
 import { WATCH_LENGTH } from './codes';
 import { continues, sameDraw, sameScore, type Choice, type Conflict } from './merge';
 import { hasScore, scoreOf } from './scoring';
@@ -97,9 +97,9 @@ export function readLive(saved: string): Live | null {
   const { code, me, rev, by } = live;
   const text = (value: unknown) => (typeof value === 'string' ? value : null);
   const codes = { code, watch: text(live.watch), pass: text(live.pass), newPass: text(live.newPass) };
-  const base = live.base ? readBackup(makeBackup(live.base, new Date(0))) : null;
+  const base = live.base ? readInner(live.base) : null;
   if (!base?.ok || !Number.isInteger(rev)) return { ...codes, me, rev: 0, base: null, by: {} };
-  return { ...codes, me, rev: rev!, base: base.value.tournament, by: phones(by) };
+  return { ...codes, me, rev: rev!, base: base.value, by: phones(by) };
 }
 
 const isValid = (t: Tournament) => readBackup(makeBackup(t, new Date(0))).ok;

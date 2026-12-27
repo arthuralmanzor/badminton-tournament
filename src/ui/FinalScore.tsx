@@ -3,8 +3,8 @@ import { finalScoreError, hasScore, scoreOf } from '../core/scoring';
 import { formatTime } from '../core/time';
 import { matchName, pairName, playMatch, type Match } from '../core/tournament';
 import type { Side, Tournament } from '../core/types';
-import { ask, Modal } from './dialog';
-import { Icon } from './Icon';
+import { askDefault } from './DefaultForm';
+import { Modal } from './dialog';
 import { selectAll } from './selectAll';
 import { update } from './store';
 
@@ -34,21 +34,6 @@ export function FinalScore({ t, matches, pick, onDone }: FinalScoreProps) {
     if (problem) return setError(problem);
     update((latest) => playMatch(latest, match.id, { type: 'type final', a: x, b: y }));
     onDone();
-  };
-
-  const noShow = async (absent: Side) => {
-    if (!match || !names) return;
-    const { target } = match.rules;
-    const present = absent === 'a' ? 'b' : 'a';
-    const yes =
-      !existing ||
-      (await ask({
-        title: 'Replace the score?',
-        body: `This clears the ${existing} this match has and gives it to ${names[present]}, ${target}–0.`,
-        confirm: 'Replace score',
-        danger: true,
-      }));
-    if (yes) save(absent === 'a' ? 0 : target, absent === 'b' ? 0 : target);
   };
 
   const number = (text: string) => (text.trim() === '' ? Number.NaN : Number(text));
@@ -110,18 +95,17 @@ export function FinalScore({ t, matches, pick, onDone }: FinalScoreProps) {
           <button type="button" class="button" onClick={onDone}>Cancel</button>
           <button type="submit" class="button primary" disabled={!match}>{existing ? 'Replace score' : 'Save score'}</button>
         </div>
-        {names && (
-          <details class="no-show">
-            <summary>
-              Someone didn't show up
-              <Icon name="down" />
-            </summary>
-            {SIDES.map((side) => (
-              <button key={side} type="button" class="button" onClick={() => noShow(side)}>
-                {names[side]} didn't show up
-              </button>
-            ))}
-          </details>
+        {match && (
+          <button
+            type="button"
+            class="button plain wide"
+            onClick={() => {
+              onDone();
+              void askDefault(match.id);
+            }}
+          >
+            Default a team instead
+          </button>
         )}
       </form>
     </Modal>

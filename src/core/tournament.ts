@@ -5,6 +5,7 @@ import { scheduleGroups, timetable, type Timetable } from './schedule';
 import {
   addPoint,
   changeEnds,
+  defaultSide,
   hasScore,
   NEW_PLAY,
   scoreOf,
@@ -66,7 +67,7 @@ export const scoredCount = (t: Tournament) => Object.values(t.plays).filter(hasS
 export const advancing = (config: Config) => 4 / config.groupCount;
 
 export function dayPlan(t: Tournament): Timetable | null {
-  return t.draw && timetable(t.config, 1 + Math.max(...t.draw.matches.map((match) => match.slot)));
+  return t.draw && timetable(t.config, 1 + Math.max(...t.draw.matches.map((match) => match.slot)), t.draw.reversed);
 }
 
 export function groupTables(t: Tournament): GroupTable[] {
@@ -135,7 +136,8 @@ export function allMatches(t: Tournament): Match[] {
   };
   const final: Match = { id: 'final', stage: 'final', title: 'Final', ...plan.final, a: from(0, true), b: from(1, true), rules: knockout };
   const third: Match = { id: 'third', stage: 'final', title: '3rd place', ...plan.third, a: from(0, false), b: from(1, false), rules: knockout };
-  return [...groupMatches, ...semis, ...(third.startsAt < final.startsAt ? [third, final] : [final, third])];
+  const inOrder = (...stage: Match[]) => stage.sort((x, y) => x.startsAt - y.startsAt);
+  return [...groupMatches, ...inOrder(...semis), ...inOrder(final, third)];
 }
 
 export function podium(t: Tournament): Podium | null {
@@ -219,6 +221,8 @@ export type MatchAction =
   | { type: 'change ends' }
   | { type: 'swap' }
   | { type: 'type final'; a: number; b: number }
+  /** For the side that can't play, or can't go on. */
+  | { type: 'default'; side: Side }
   | { type: 'clear' };
 
 function played(play: Play, action: MatchAction, rules: Rules): Play {
@@ -235,6 +239,8 @@ function played(play: Play, action: MatchAction, rules: Rules): Play {
       const typed = typeFinal(action.a, action.b, rules);
       return typed.ok ? typed.value : play;
     }
+    case 'default':
+      return defaultSide(play, action.side, rules);
     case 'clear':
       return NEW_PLAY;
   }

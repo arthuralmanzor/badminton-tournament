@@ -41,5 +41,5 @@ export function makeDraw(config: Config, random: Random): Draw {
   const groups = snake(seeded ? ids : shuffle(ids, random), config.groupCount);
   const lots = shuffle(ids, random);
   const id = Array.from({ length: 12 }, () => Math.floor(random() * 36).toString(36)).join('');
-  return { id, groups, matches: scheduleGroups(groups, config.courts), lots };
+  return { id, groups, matches: scheduleGroups(groups, config.courts), lots, reversed: [] };
 }

@@ -15,6 +15,8 @@ const versionFor = ({ config }: Tournament) => (config.partners === 'random' ? 2
 const SWAPPED = 1;
 const TYPED = 2;
 const CHANGED_ENDS = 4;
+// An app from before this one skips it, and still reads the score.
+const BY_DEFAULT = 8;
 
 /** Four bytes that stand for all of these. */
 function fingerprint(bytes: number[]): number[] {
@@ -41,9 +43,9 @@ function packLog(log: string): number[] {
   return [log.length, ...bytes];
 }
 
-function packPlay({ log, changedEndsAfter, swapped, typed }: Play): number[] {
+function packPlay({ log, changedEndsAfter, swapped, typed, byDefault }: Play): number[] {
   const ends = changedEndsAfter === null ? [] : [changedEndsAfter];
-  const marks = (swapped ? SWAPPED : 0) | (typed ? TYPED : 0) | (ends.length ? CHANGED_ENDS : 0);
+  const marks = (swapped ? SWAPPED : 0) | (typed ? TYPED : 0) | (ends.length ? CHANGED_ENDS : 0) | (byDefault ? BY_DEFAULT : 0);
   return [marks, ...(typed ?? [...ends, ...packLog(log)])];
 }
 
@@ -92,14 +94,14 @@ export function unpackScores(text: string, mine: Tournament): Result<Tournament>
     if (id === undefined) return damaged;
     const swapped = (marks & SWAPPED) !== 0;
     if (marks & TYPED) {
-      plays[id] = { log: '', changedEndsAfter: null, swapped, typed: [next(), next()] };
+      plays[id] = { log: '', changedEndsAfter: null, swapped, typed: [next(), next()], byDefault: (marks & BY_DEFAULT) !== 0 };
       continue;
     }
     const changedEndsAfter = marks & CHANGED_ENDS ? next() : null;
     const length = next() || 0;
     const packed = Array.from({ length: Math.ceil(length / 8) }, next);
     const log = Array.from({ length }, (_, i) => (packed[i >> 3]! & (1 << (i & 7)) ? 'b' : 'a')).join('');
-    plays[id] = { log, changedEndsAfter, swapped, typed: null };
+    plays[id] = { log, changedEndsAfter, swapped, typed: null, byDefault: false };
   }
   if (at !== bytes.length) return damaged;
   const read = readBackup(makeBackup({ ...mine, config, plays }, new Date(0)));

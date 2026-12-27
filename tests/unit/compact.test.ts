@@ -48,6 +48,15 @@ describe('scores in a QR code', () => {
     expect(must(unpackScores(packScores(t), drawn())).plays).toEqual(scored(t));
   });
 
+  test('a default is still one on the other phone', () => {
+    const [first, second] = drawn().draw!.matches;
+    let t = playMatch(playMatch(drawn(), first!.id, { type: 'point', side: 'b' }), first!.id, { type: 'default', side: 'b' });
+    t = playMatch(t, second!.id, { type: 'default', side: 'a' });
+    const { plays } = must(unpackScores(packScores(t), drawn()));
+    expect(plays).toEqual(scored(t));
+    expect(plays[first!.id]).toMatchObject({ typed: [21, 1], byDefault: true });
+  });
+
   test('a match with nothing scored is left out', () => {
     const t = playMatch(drawn(), drawn().draw!.matches[0]!.id, { type: 'swap' });
     expect(must(unpackScores(packScores(t), drawn())).plays).toEqual({});

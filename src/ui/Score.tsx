@@ -5,6 +5,8 @@ import { hasScore, mustChangeEnds, scoreOf, winnerOf } from '../core/scoring';
 import { lockedBy, pairName, playMatch, type Match, type MatchAction } from '../core/tournament';
 import type { Play, Side, Tournament } from '../core/types';
 import { useCourtLayout } from './courtLayout';
+import { askDefault } from './DefaultForm';
+import { askDelay } from './DelayForm';
 import { ask, MenuButton } from './dialog';
 import { exportBackup } from './files';
 import { FinalScore } from './FinalScore';
@@ -70,6 +72,10 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
     if (yes) act({ type: 'clear' });
   };
 
+  const delay = async () => {
+    if (await askDelay(match.id)) closeMatch();
+  };
+
   const undo = spectator ? (
     <button type="button" class="undo" onClick={keepScore}>Only watching. Keep score?</button>
   ) : (
@@ -103,6 +109,8 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
             label="Match options"
             actions={[
               { label: 'Enter final score', icon: 'edit', disabled: !!locked || watching, run: () => setTyping(true) },
+              { label: 'Delay this match', icon: 'later', disabled: hasScore(play) || !!locked || watching, run: delay },
+              { label: 'Default a team', icon: 'absent', disabled: !!locked || watching, run: () => askDefault(match.id) },
               { label: 'Clear score', icon: 'close', danger: true, disabled: !hasScore(play) || !!locked || watching, run: clear },
             ]}
           />
@@ -148,6 +156,7 @@ export function Score({ t, match }: { t: Tournament; match: Match }) {
         {winner && (
           <Panel label="Match finished" tone="result">
             <h2>{names[winner]} won {highFirst}</h2>
+            {play!.byDefault && <p>{names[winner === 'a' ? 'b' : 'a']} defaulted.</p>}
             {locked && !spectator && <p>Locked, because the {locked} have started. Clear their scores to change this one.</p>}
             <button type="button" class="button primary" onClick={closeMatch}>Done</button>
           </Panel>

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   addPoint,
   changeEnds,
+  defaultSide,
   finalScoreError,
   mustChangeEnds,
   NEW_PLAY,
@@ -115,5 +116,28 @@ describe('typing a final score', () => {
   ])('refuses %d-%d', (a, b) => {
     expect(finalScoreError(a, b, GROUP)).not.toBeNull();
     expect(errorOf(typeFinal(a, b, GROUP))).not.toBeNull();
+  });
+});
+
+describe('defaulting a team', () => {
+  test('before the match, the other team wins without a point against it', () => {
+    expect(scoreOf(defaultSide(NEW_PLAY, 'a', GROUP))).toEqual({ a: 0, b: 21 });
+    expect(scoreOf(defaultSide(NEW_PLAY, 'b', GROUP))).toEqual({ a: 21, b: 0 });
+  });
+
+  test('during the match, it keeps its points and the other team gets the rest', () => {
+    const play = rallies('aabaab', { swapped: true });
+    expect(defaultSide(play, 'a', GROUP)).toEqual({ log: '', changedEndsAfter: null, swapped: true, typed: [4, 21], byDefault: true });
+    expect(winnerOf(defaultSide(play, 'a', GROUP), GROUP)).toBe('b');
+    expect(mustChangeEnds(defaultSide(play, 'a', GROUP), GROUP)).toBe(false);
+  });
+
+  test('after the match, the team that won it loses it without a point', () => {
+    expect(scoreOf(defaultSide(must(typeFinal(21, 15, GROUP)), 'a', GROUP))).toEqual({ a: 0, b: 21 });
+    expect(scoreOf(defaultSide(must(typeFinal(21, 15, GROUP)), 'b', GROUP))).toEqual({ a: 21, b: 15 });
+  });
+
+  test('a final score typed in afterwards is no default', () => {
+    expect(must(typeFinal(21, 15, GROUP)).byDefault).toBe(false);
   });
 });

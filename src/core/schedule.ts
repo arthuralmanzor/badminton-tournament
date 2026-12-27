@@ -1,5 +1,5 @@
 import { seededRandom, type Random } from './random';
-import type { Config, GroupMatch } from './types';
+import type { Config, Draw, GroupMatch } from './types';
 
 export interface Fixture {
   id: string;
@@ -205,21 +205,28 @@ export interface Timetable {
   overrun: number;
 }
 
-export function timetable(config: Config, slots: number): Timetable {
+export function timetable(config: Config, slots: number, reversed: Draw['reversed'] = []): Timetable {
   const { startsAt, endsAt, group, knockout, breakAfterGroups, breakBeforeFinal } = config;
   const together = config.courts >= 2;
   const groupsEndAt = startsAt + slots * group.minutes;
   const semisAt = groupsEndAt + breakAfterGroups;
-  const secondSemi = together ? { court: 2, startsAt: semisAt } : { court: 1, startsAt: semisAt + knockout.minutes };
-  const finalsAt = secondSemi.startsAt + knockout.minutes + breakBeforeFinal;
-  // One court can't hold both, so the 3rd place match goes first and the final ends the day.
-  const final = { court: 1, startsAt: together ? finalsAt : finalsAt + knockout.minutes };
-  const finishesAt = final.startsAt + knockout.minutes;
+  /** Side by side on two courts, or one after the other on a single court. */
+  const two = (from: number): [KnockoutTime, KnockoutTime] => [
+    { court: 1, startsAt: from },
+    together ? { court: 2, startsAt: from } : { court: 1, startsAt: from + knockout.minutes },
+  ];
+  const semis = two(semisAt);
+  const finalsAt = semis[1].startsAt + knockout.minutes + breakBeforeFinal;
+  const finals = two(finalsAt);
+  const finishesAt = finals[1].startsAt + knockout.minutes;
+  if (!together && reversed.includes('semi')) semis.reverse();
+  // On one court the 3rd place match goes first, so the final ends the day.
+  if (!together && !reversed.includes('final')) finals.reverse();
   return {
     groupsEndAt,
-    semis: [{ court: 1, startsAt: semisAt }, secondSemi],
-    final,
-    third: { court: together ? 2 : 1, startsAt: finalsAt },
+    semis,
+    final: finals[0],
+    third: finals[1],
     finishesAt,
     overrun: Math.max(0, finishesAt - endsAt),
   };

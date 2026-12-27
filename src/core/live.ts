@@ -3,7 +3,7 @@ import { WATCH_LENGTH } from './codes';
 import { continues, sameDraw, sameScore, type Choice, type Conflict } from './merge';
 import { hasScore, scoreOf } from './scoring';
 import { allMatches, lockedBy, matchName, scoredCount } from './tournament';
-import { ok, type Play, type Result, type Tournament } from './types';
+import { fail, ok, type Play, type Result, type Tournament } from './types';
 
 /** What the phones share. `by` says which phone last changed each match, and the setup. */
 export interface Shared {
@@ -40,6 +40,30 @@ export function same(x: unknown, y: unknown): boolean {
 }
 
 const sameSetup = (x: Tournament, y: Tournament) => same([x.config, x.draw], [y.config, y.draw]);
+
+/** Delaying a match changes only the order, so it can go together with another phone's new name or time. */
+const orderOf = ({ draw }: Tournament) => draw && [draw.matches, draw.reversed];
+const withoutOrder = ({ config, draw }: Tournament) => [config, draw && [draw.id, draw.groups, draw.lots]];
+
+/** This phone's setup on top of the shared one, or why it can't be. Null when there's nothing to add. */
+function combineSetup(before: Tournament, mine: Tournament, theirs: Tournament, own: boolean): Result<Tournament> | null {
+  const [setup, order] = [withoutOrder, orderOf].map((part) => {
+    const [was, here, there] = [part(before), part(mine), part(theirs)];
+    const changed = !same(was, here) && !same(here, there);
+    return { changed, refused: changed && !own && !same(was, there) };
+  }) as [{ changed: boolean; refused: boolean }, { changed: boolean; refused: boolean }];
+  if (!setup.changed && !order.changed) return null;
+  const { config, draw } = setup.changed ? mine : theirs;
+  const { matches, reversed } = (order.changed ? mine : theirs).draw ?? {};
+  const plays = sameDraw(mine, theirs) ? theirs.plays : {};
+  const next = { config, draw: draw && { ...draw, matches: matches ?? draw.matches, reversed: reversed ?? draw.reversed }, plays };
+  if (!setup.refused && !order.refused && isValid(next)) return ok(next);
+  return fail(
+    setup.changed
+      ? 'Your last change in Setup was left out, because another phone changed the tournament first.'
+      : 'Your delay was left out, because another phone changed the order of the matches first.',
+  );
+}
 
 /** The matches, and the setup, that this phone changed since the version it last saw. */
 export function changedItems(base: Tournament, mine: Tournament): string[] {
@@ -110,11 +134,9 @@ export function combine(
   const left: string[] = [];
 
   let t = theirs;
-  if (!sameSetup(before, mine) && !sameSetup(mine, theirs)) {
-    const next = { ...mine, plays: sameDraw(mine, theirs) ? theirs.plays : {} };
-    if ((sameSetup(before, theirs) || own(SETUP)) && isValid(next)) t = next;
-    else left.push('Your last change in Setup was left out, because another phone changed the tournament first.');
-  }
+  const setup = combineSetup(before, mine, theirs, own(SETUP));
+  if (setup?.ok) t = setup.value;
+  else if (setup) left.push(setup.error);
   if (mine.draw && !sameDraw(mine, t)) {
     if (scoredCount(mine) > 0) left.push('The draw was changed on another phone, so the scores from the old draw are gone.');
     return { tournament: t, conflicts, left };

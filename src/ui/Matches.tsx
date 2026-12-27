@@ -3,6 +3,8 @@ import { scoreOf, winnerOf } from '../core/scoring';
 import { formatDuration, formatTime } from '../core/time';
 import { allMatches, boardOf, dayPlan, pairName, statusOf, type Busy, type Entrant, type Match } from '../core/tournament';
 import type { Side, Tournament } from '../core/types';
+import { askDefault } from './DefaultForm';
+import { askDelay } from './DelayForm';
 import { Icon } from './Icon';
 import { pickFiles } from './importFiles';
 import { askToJoin, keepScore, liveAvailable } from './live';
@@ -20,22 +22,36 @@ function CourtCard({ t, match, busy, canStart }: { t: Tournament; match: Match; 
   const live = statusOf(t, match) === 'live';
   const score = scoreOf(t.plays[match.id]);
   return (
-    <button type="button" class="court-card" data-match={match.id} onClick={() => openMatch(match.id)}>
-      <span class="court-card-head">
-        <span>Court {match.court}{match.stage !== 'group' && `, ${match.title.toLowerCase()}`}</span>
-        <span>{formatTime(match.startsAt)}</span>
-      </span>
-      <span class="court-card-pairs">
-        {SIDES.map((side) => (
-          <span key={side}>
-            <span class="name">{entrantName(t, match[side])}</span>
-            {live && <span class="points">{score[side]}</span>}
-          </span>
-        ))}
-        {!live && canStart && <span class="start">Start</span>}
-      </span>
-      {busy && <span class="busy">{pairName(t, busy.pair)} play on court {busy.court} first.</span>}
-    </button>
+    <div class="court-box">
+      <button type="button" class="court-card" data-match={match.id} onClick={() => openMatch(match.id)}>
+        <span class="court-card-head">
+          <span>Court {match.court}{match.stage !== 'group' && `, ${match.title.toLowerCase()}`}</span>
+          <span>{formatTime(match.startsAt)}</span>
+        </span>
+        <span class="court-card-pairs">
+          {SIDES.map((side) => (
+            <span key={side}>
+              <span class="name">{entrantName(t, match[side])}</span>
+              {live && <span class="points">{score[side]}</span>}
+            </span>
+          ))}
+          {!live && canStart && <span class="start">Start</span>}
+        </span>
+        {busy && <span class="busy">{pairName(t, busy.pair)} play on court {busy.court} first.</span>}
+      </button>
+      {!live && canStart && (
+        <div class="not-ready">
+          <button type="button" aria-label={`Delay the match on court ${match.court}`} onClick={() => askDelay(match.id)}>
+            <Icon name="later" />
+            Delay
+          </button>
+          <button type="button" aria-label={`Default a team on court ${match.court}`} onClick={() => askDefault(match.id)}>
+            <Icon name="absent" />
+            Default a team
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -45,6 +61,7 @@ function MatchRow({ t, match }: { t: Tournament; match: Match }) {
   const line = (side: Side) => (
     <span class={winner === side ? 'winner' : undefined}>
       <span class="name">{entrantName(t, match[side])}</span>
+      {winner && winner !== side && t.plays[match.id]!.byDefault && <span class="defaulted">default</span>}
       {winner && <span class="points">{score[side]}</span>}
     </span>
   );

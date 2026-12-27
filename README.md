@@ -64,6 +64,19 @@ Tap a side to give it a point. Two icons at the top make the screen match the co
 
 Each court moves to its next match as soon as its own is finished. The times are the plan, so they stay the same when a match runs short or long.
 
+## When a team isn't ready
+
+Whoever keeps score decides. A match on court that hasn't started has two buttons, and the menu of every match has the same two:
+
+- **Delay** plays another match first. The app lists the ones whose teams are both free, and suggests the soonest one without the teams that wait. The match that waits takes a later time and court, and every live phone gets the new order. If no court is free for it later, the day gets one more time slot, and the app says so before you confirm.
+- **Default a team** gives the match to the other team. It works at any point: before the match, in the middle of it, or afterwards to correct a mistake. The team that stops keeps its points and the other one gets the rest, so 15–12 becomes 15–21. Before the start it's 0–21.
+
+When no other match can go first, Delay says so and offers the default. That happens near the end of the groups, and in the knockouts on two courts. On one court, the semifinals can trade places, and so can the 3rd place match and the final.
+
+A default counts for one match. The team's other results stay, and its next match needs a default of its own. The BWF is stricter in group play: there, all results of a team that can't finish its group matches are deleted.
+
+Without a connection, only the phone that delays a match has the new order. The others can make the same change, or open the match from the list. The scores fit together either way.
+
 ## Live scores
 
 1. One person taps New tournament, makes the draw, then opens Live scores in Setup and taps Go live. The app suggests a passcode, which can be changed to any 4 to 8 digits.
@@ -108,9 +121,9 @@ With a connection, the app brings itself up to date when it's opened. It never c
 
 - Two groups send their top 2 to the semifinals. One group sends its top 4: 1st v 4th and 2nd v 3rd.
 - With three or more pairs level on wins, point difference and points scored both count before head-to-head.
-- With one court, the 3rd place match is played just before the final.
+- With one court, the 3rd place match is played just before the final, unless it's delayed.
 - A stage locks once the next one has a point. Clearing that later score opens it again.
-- Changing the number of courts keeps the scores and plans the group matches again.
+- Changing the number of courts keeps the scores and plans the group matches again, so earlier delays are gone.
 - Points to win and the change of ends are fixed while that stage has scores. Names, times and breaks can always change.
 
 ## Where things are

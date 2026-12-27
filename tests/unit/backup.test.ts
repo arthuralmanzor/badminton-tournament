@@ -68,7 +68,7 @@ describe('a bad backup', () => {
   });
 
   test('refuses a newer version', () => {
-    expect(damaged(newTournament(), (f) => (f.version = 4))).toMatch('newer version');
+    expect(damaged(newTournament(), (f) => (f.version = 5))).toMatch('newer version');
   });
 
   test.each<[string, (file: any) => void]>([
@@ -120,6 +120,7 @@ describe('a bad backup', () => {
     ['a typed score nobody won', { ...rallies(''), typed: [20, 18] }],
     ['a typed score past the target', { ...rallies(''), typed: [22, 20] }],
     ['a typed score on top of rallies', { ...rallies('ab'), typed: [21, 18] }],
+    ['a default without a final score', rallies('ab', { byDefault: true })],
     ['a missing field', { log: 'ab' }],
     ['nothing', null],
   ])('refuses a score with %s', (_, play) => {

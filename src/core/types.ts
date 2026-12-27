@@ -55,6 +55,8 @@ export interface Draw {
   matches: GroupMatch[];
   /** Every pair in a random order, drawn once. The earlier pair wins a dead-level tie. */
   lots: string[];
+  /** Knockout stages played in the other order. It only shows on one court, where they take turns. */
+  reversed: ('semi' | 'final')[];
 }
 
 export interface Play {
@@ -66,6 +68,8 @@ export interface Play {
   swapped: boolean;
   /** A final score typed in. It replaces the rally log. */
   typed: [number, number] | null;
+  /** The pair that lost couldn't play, or couldn't finish. */
+  byDefault: boolean;
 }
 
 export interface Tournament {

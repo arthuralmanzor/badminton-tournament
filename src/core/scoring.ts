@@ -1,6 +1,6 @@
 import { fail, ok, type Play, type Result, type Rules, type Side } from './types';
 
-export const NEW_PLAY: Play = { log: '', changedEndsAfter: null, swapped: false, typed: null };
+export const NEW_PLAY: Play = { log: '', changedEndsAfter: null, swapped: false, typed: null, byDefault: false };
 
 export function scoreOf(play: Play | undefined): Record<Side, number> {
   if (!play) return { a: 0, b: 0 };
@@ -54,4 +54,15 @@ export function finalScoreError(a: number, b: number, rules: Rules): string | nu
 export function typeFinal(a: number, b: number, rules: Rules): Result<Play> {
   const error = finalScoreError(a, b, rules);
   return error ? fail(error) : ok({ ...NEW_PLAY, typed: [a, b] });
+}
+
+/**
+ * Ends a match that a side can't play or finish. It counts as if the other side won every rally
+ * from here, like a conceded match in the BWF's team tournaments (regulation 16.3.8).
+ */
+export function defaultSide(play: Play, side: Side, { target }: Rules): Play {
+  const points = scoreOf(play)[side];
+  // Taking a match away from the pair that won it leaves that pair without points.
+  const kept = points < target ? points : 0;
+  return { ...NEW_PLAY, swapped: play.swapped, typed: side === 'a' ? [kept, target] : [target, kept], byDefault: true };
 }

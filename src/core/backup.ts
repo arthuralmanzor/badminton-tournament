@@ -1,6 +1,6 @@
 import { configError } from './config';
 import { namePairs, pairCount } from './draw';
-import { scoreOf, finalScoreError, hasScore } from './scoring';
+import { scoreOf, finalScoreError, hasScore, NEW_PLAY } from './scoring';
 import { advancing, allMatches, drawProblem, statusOf } from './tournament';
 import {
   fail,
@@ -17,11 +17,21 @@ import {
 } from './types';
 
 const APP = 'badminton-tournament';
-// Version 1 had no draw id. Version 3 can have random partners.
-const VERSION = 3;
+// Version 1 had no draw id. Version 3 can have random partners. Version 4 can have an order that
+// only comes from delaying a match.
+const VERSION = 4;
 
-/** Without random partners, a phone with the older app can still read it. */
-const versionFor = ({ config }: Tournament) => (config.partners === 'random' ? VERSION : 2);
+/** True when a pair has two matches in one time slot. Only fine when it finished one before the other moved there. */
+function twiceInASlot(matches: readonly GroupMatch[]): boolean {
+  const playing = matches.flatMap((m) => [`${m.slot}/${m.a}`, `${m.slot}/${m.b}`]);
+  return new Set(playing).size !== playing.length;
+}
+
+/** The oldest version that can hold it, so a phone with an older app can still read most of them. */
+function versionFor({ config, draw }: Tournament): number {
+  if (draw && (draw.reversed.length > 0 || twiceInASlot(draw.matches))) return VERSION;
+  return config.partners === 'random' ? 3 : 2;
+}
 
 export interface Backup {
   savedAt: string;
@@ -143,15 +153,16 @@ function readDraw(value: unknown, config: Config, version: number): Draw {
   check(matches.every((m) => m.slot >= 0 && m.slot < slots.size), 'The schedule has a gap in it.');
   const courts = matches.map((m) => `${m.slot}/${m.court}`);
   check(new Set(courts).size === courts.length, 'Two matches share a court at the same time.');
-  const playing = matches.flatMap((m) => [`${m.slot}/${m.a}`, `${m.slot}/${m.b}`]);
-  check(new Set(playing).size === playing.length, 'A pair is on two courts at the same time.');
-  return { id, groups, matches, lots };
+  check(version >= 4 || !twiceInASlot(matches), 'A pair is on two courts at the same time.');
+
+  const reversed = (['semi', 'final'] as const).filter((stage) => list(d.reversed ?? [], 'The order of the knockouts').includes(stage));
+  return { id, groups, matches, lots, reversed };
 }
 
 /** Rallies played when the leader first got to a score, or null if nobody did. */
 function ralliesToReach(log: string, points: number): number | null {
   for (let length = 1; length <= log.length; length++) {
-    const { a, b } = scoreOf({ log: log.slice(0, length), changedEndsAfter: null, swapped: false, typed: null });
+    const { a, b } = scoreOf({ ...NEW_PLAY, log: log.slice(0, length) });
     if (Math.max(a, b) === points) return length;
   }
   return null;
@@ -161,13 +172,14 @@ function readPlay(value: unknown, rules: Rules): Play {
   const p = object(value, 'A score');
   const log = text(p.log, 'A score');
   check(/^[ab]*$/.test(log), 'A score is damaged.');
-  check(typeof p.swapped === 'boolean', 'A score is damaged.');
+  const byDefault = p.byDefault ?? false;
+  check(typeof p.swapped === 'boolean' && typeof byDefault === 'boolean' && (!byDefault || p.typed !== null), 'A score is damaged.');
   if (p.typed !== null) {
     const typed = list(p.typed, 'A score').map((n) => whole(n, 'A score'));
     check(typed.length === 2 && log === '' && p.changedEndsAfter === null, 'A score is damaged.');
     const [a, b] = typed as [number, number];
     check(!finalScoreError(a, b, rules), `A final score of ${a}-${b} doesn't fit a game to ${rules.target}.`);
-    return { log, changedEndsAfter: null, swapped: p.swapped, typed: [a, b] };
+    return { log, changedEndsAfter: null, swapped: p.swapped, typed: [a, b], byDefault };
   }
   const end = ralliesToReach(log, rules.target);
   check(end === null || end === log.length, `A score goes on after a pair reached ${rules.target}.`);
@@ -175,7 +187,7 @@ function readPlay(value: unknown, rules: Rules): Play {
   const changedEndsAfter = p.changedEndsAfter === null ? null : whole(p.changedEndsAfter, 'A score');
   const waiting = changedEndsAfter === null && (due === null || due === log.length);
   check(waiting || changedEndsAfter === due, 'A change of ends is in the wrong place.');
-  return { log, changedEndsAfter, swapped: p.swapped, typed: null };
+  return { log, changedEndsAfter, swapped: p.swapped, typed: null, byDefault };
 }
 
 function readTournament(value: unknown, version: number): Tournament {
